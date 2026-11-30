@@ -1,0 +1,249 @@
+"use client";
+
+import Link from "next/link";
+import { Fragment, useMemo, useState } from "react";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { BriefcaseBusiness, ChevronRight, Search } from "lucide-react";
+import { PositionsApi } from "@/entities/positions/api";
+import type { GetPositionMatrixResponse } from "@/entities/positions/types";
+import { Input } from "@/shared/components/ui/input";
+
+export default function PositionsPage() {
+  const [query, setQuery] = useState("");
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+
+  const positionsQuery = useQuery({
+    queryKey: ["positions", "all"],
+    queryFn: PositionsApi.getAll,
+  });
+  const positions = positionsQuery.data ?? [];
+  const isLoading = positionsQuery.isLoading;
+  const error =
+    positionsQuery.error instanceof Error
+      ? positionsQuery.error.message
+      : null;
+
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const filteredPositions = normalizedQuery
+    ? positions.filter(
+        (position) =>
+          position.name.toLocaleLowerCase().includes(normalizedQuery) ||
+          position.path.toLocaleLowerCase().includes(normalizedQuery),
+      )
+    : [];
+  const rootPositions = positions.filter((position) => !position.parentId);
+
+  const expandedIdsList = useMemo(() => Array.from(expandedIds), [expandedIds]);
+  const childrenQueries = useQueries({
+    queries: expandedIdsList.map((positionId) => ({
+      queryKey: ["positions", "children", positionId],
+      queryFn: () => PositionsApi.getChildren(positionId),
+    })),
+  });
+  const childrenById = useMemo(
+    () =>
+      expandedIdsList.reduce<Record<string, GetPositionMatrixResponse[]>>(
+        (result, positionId, index) => {
+          const children = childrenQueries[index]?.data;
+          if (children) {
+            result[positionId] = children;
+          }
+          return result;
+        },
+        {},
+      ),
+    [childrenQueries, expandedIdsList],
+  );
+  const loadingChildren = useMemo(
+    () =>
+      new Set(
+        expandedIdsList.filter(
+          (_, index) => childrenQueries[index]?.isLoading,
+        ),
+      ),
+    [childrenQueries, expandedIdsList],
+  );
+  const childrenError = childrenQueries.some((query) => query.isError)
+    ? "Не удалось загрузить дочерние должности"
+    : null;
+
+  const togglePosition = (positionId: string) => {
+    if (expandedIds.has(positionId)) {
+      setExpandedIds((current) => {
+        const next = new Set(current);
+        next.delete(positionId);
+        return next;
+      });
+      return;
+    }
+
+    setExpandedIds((current) => new Set(current).add(positionId));
+  };
+
+  const renderPosition = (
+    position: GetPositionMatrixResponse,
+    level: number,
+  ): React.ReactNode => {
+    const isExpanded = expandedIds.has(position.id);
+    const children = childrenById[position.id] ?? [];
+    const isLoadingChildren = loadingChildren.has(position.id);
+    const hasChildren = position.childsIds.length > 0;
+
+    return (
+      <Fragment key={position.id}>
+        <div
+          className="flex items-center gap-2 border-b py-2 last:border-b-0"
+          style={{ paddingLeft: `${level * 24}px` }}
+        >
+          <button
+            type="button"
+            disabled={!hasChildren}
+            onClick={() => void togglePosition(position.id)}
+            aria-expanded={isExpanded}
+            aria-label={`${isExpanded ? "Свернуть" : "Раскрыть"} ${position.name}`}
+            className="rounded p-1 text-muted-foreground hover:bg-accent disabled:invisible"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={`size-4 transition-transform ${
+                isExpanded ? "rotate-90" : ""
+              }`}
+            />
+          </button>
+          <Link
+            href={`/positions/${position.id}`}
+            className="min-w-0 flex-1"
+          >
+            <span className="block truncate text-sm text-primary hover:underline">
+              {position.name}
+            </span>
+            <span className="block truncate text-xs text-muted-foreground">
+              {position.path}
+            </span>
+          </Link>
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {isLoadingChildren
+              ? "Загрузка…"
+              : hasChildren
+                ? `Подчинённых: ${position.childsIds.length}`
+                : ""}
+          </span>
+        </div>
+        {isExpanded &&
+          children.map((child) => renderPosition(child, level + 1))}
+      </Fragment>
+    );
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl">
+      <header className="mb-8">
+        <p className="text-sm font-medium text-primary">Справочник</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+          Должности
+        </h1>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
+          Иерархия должностей организации. Раскройте строку, чтобы увидеть
+          подчинённые должности.
+        </p>
+      </header>
+
+      <div className="relative mb-5 w-full sm:max-w-sm">
+        <Search
+          aria-hidden="true"
+          className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Поиск по названию или пути"
+          className="pl-9"
+        />
+      </div>
+
+      {(error || childrenError) && (
+        <p
+          role="alert"
+          className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
+          {error ?? childrenError}
+        </p>
+      )}
+
+      <section
+        aria-label="Иерархия должностей"
+        className="overflow-hidden rounded-xl border bg-card"
+      >
+        <div className="flex items-center justify-between border-b px-5 py-4">
+          <h2 className="font-semibold">
+            {normalizedQuery ? "Результаты поиска" : "Иерархия"}
+          </h2>
+          <span className="text-sm text-muted-foreground">
+            {normalizedQuery
+              ? `${filteredPositions.length} найдено`
+              : `${rootPositions.length} корневых`}
+          </span>
+        </div>
+
+        {isLoading ? (
+          <div className="space-y-3 p-5">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <div
+                key={index}
+                className="h-12 animate-pulse rounded-lg bg-muted/50"
+              />
+            ))}
+          </div>
+        ) : normalizedQuery ? (
+          filteredPositions.length > 0 ? (
+            <div>
+              {filteredPositions.map((position) => (
+                <div
+                  key={position.id}
+                  className="flex items-center gap-2 border-b py-2 last:border-b-0"
+                >
+                  <span className="size-6 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      href={`/positions/${position.id}`}
+                      className="block truncate text-sm text-primary hover:underline"
+                    >
+                      {position.name}
+                    </Link>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {position.path}
+                    </p>
+                  </div>
+                  {position.childsIds.length > 0 && (
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      Подчинённых: {position.childsIds.length}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="px-5 py-12 text-center text-sm text-muted-foreground">
+              Должности не найдены.
+            </p>
+          )
+        ) : rootPositions.length > 0 ? (
+          <div>{rootPositions.map((position) => renderPosition(position, 0))}</div>
+        ) : (
+          <div className="flex min-h-56 flex-col items-center justify-center px-5 text-center">
+            <BriefcaseBusiness
+              aria-hidden="true"
+              className="mb-3 size-8 text-muted-foreground"
+            />
+            <p className="font-medium">Должности не найдены</p>
+            {!error && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                В справочнике пока нет должностей.
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

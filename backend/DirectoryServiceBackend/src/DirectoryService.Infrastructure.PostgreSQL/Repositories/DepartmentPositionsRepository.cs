@@ -13,6 +13,7 @@ namespace DirectoryService.Infrastructure.PostgreSQL.Repositories;
 internal class DepartmentPositionsRepository : IDepartmentPositionsRepository
 {
     private readonly IDirectoryServiceDbContext _dbContext;
+
     private readonly ILogger _logger;
     public DepartmentPositionsRepository(IDirectoryServiceDbContext dbContext, ILogger<DepartmentPositionsRepository> logger)
     {
@@ -81,8 +82,7 @@ internal class DepartmentPositionsRepository : IDepartmentPositionsRepository
         DepartmentPosition? obj = result.Value;
         if (obj != null)
         {
-            _dbContext.DepartmentPositions.Remove(obj);
-            return true;
+            return await DeleteAsync(obj, cancellationToken).ConfigureAwait(false);
         }
         return false;
     }

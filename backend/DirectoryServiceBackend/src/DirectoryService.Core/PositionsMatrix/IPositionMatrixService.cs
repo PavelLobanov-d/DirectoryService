@@ -20,5 +20,6 @@ public interface IPositionMatrixService
     public Task<Result<PositionMatrix?, Error>> FindChildByIdAsync(
         PositionMatrix positionMatrix,
         PositionMatrixId findPositionId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        PositionMatrixId[]? availableParentIds = null);
 }

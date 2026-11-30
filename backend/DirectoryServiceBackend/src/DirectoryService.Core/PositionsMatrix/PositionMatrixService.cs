@@ -202,17 +202,25 @@ public class PositionMatrixService : IPositionMatrixService
     /// <param name="positionMatrix"></param>
     /// <param name="findPositionId"></param>
     /// <param name="cancellationToken"></param>
+    /// <param name="availableParentIds">родители, доступные для поиска</param>
     /// <returns></returns>
     public async Task<Result<PositionMatrix?, Error>> FindChildByIdAsync(
         PositionMatrix positionMatrix,
         PositionMatrixId findPositionId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        PositionMatrixId[]? availableParentIds = null)
     {
         PositionMatrix? childFound = null;
         var resultChilds = await _positionMatrixRepository.GetByParentIdAsync(positionMatrix.Id.Value, cancellationToken).ConfigureAwait(false);
         if (resultChilds.IsSuccess)
         {
-            foreach (PositionMatrix child in resultChilds.Value)
+            var filteredChilds = resultChilds.Value.AsEnumerable();
+
+            if (availableParentIds != null && availableParentIds.Length > 0)
+            {
+                filteredChilds = filteredChilds.Where(c => availableParentIds.Any(p => p == c.ParentId));
+            }
+            foreach (PositionMatrix child in filteredChilds)
             {
                 if (child.Id == findPositionId)
                 {
@@ -221,7 +229,11 @@ public class PositionMatrixService : IPositionMatrixService
                 }
                 else
                 {
-                    var resultFind = await FindChildByIdAsync(child, findPositionId, cancellationToken).ConfigureAwait(false);
+                    var resultFind = await FindChildByIdAsync(
+                        child,
+                        findPositionId,
+                        cancellationToken,
+                        availableParentIds).ConfigureAwait(false);
                     if (resultFind.IsSuccess && resultFind.Value != null)
                     {
                         childFound = resultFind.Value;

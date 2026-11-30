@@ -163,7 +163,8 @@ public class DepartmentsService : IDepartmentsService
             var resultCheck = await _positionMatrixService.FindChildByIdAsync(
             positionChiefParent,
             positionChief.Id,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            null).ConfigureAwait(false);
             if (resultCheck.IsFailure)
                 return resultCheck.Error.ToErrors();
 
@@ -657,7 +658,8 @@ public class DepartmentsService : IDepartmentsService
             var resultCheck = await _positionMatrixService.FindChildByIdAsync(
             resultPositionChiefParent.Value,
             newChiefPositionMatrix.Id,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            null).ConfigureAwait(false);
             if (resultCheck.IsFailure)
                 return resultCheck.Error;
             if (resultCheck.Value == null)
@@ -790,7 +792,20 @@ public class DepartmentsService : IDepartmentsService
         if (positionMatrix.ParentId == null)
             return GeneralErrors.ValueIsInvalid("нельзя прикрепить должность высшего уровня");
 
-        var resultChild = await _positionMatrixService.FindChildByIdAsync(departamentChief.PositionMatrix, positionMatrix.Id, cancellationToken).ConfigureAwait(false);
+        //проверка на подчинённость прикрепляемой должности начальнику департамента
+        var resultPositionLinked = await _departmentPositionsRepository.GetPositionsByDepartmentIdAsync(department.Id.Value, cancellationToken).ConfigureAwait(false);
+        if(resultPositionLinked.IsFailure)
+        {
+            _logger.LogError("Error _departmentPositionsRepository.GetPositionsByDepartmentIdAsync");
+            return GeneralErrors.Failure("ошибка запроса поиска связанных должностей");
+        }
+        var positionLinkedIds = resultPositionLinked.Value != null ? resultPositionLinked.Value.Select(p => p.PositionMatrixId).ToArray() : null;
+
+        var resultChild = await _positionMatrixService.FindChildByIdAsync(
+            departamentChief.PositionMatrix,
+            positionMatrix.Id,
+            cancellationToken,
+            positionLinkedIds).ConfigureAwait(false);
         if (resultChild.IsFailure)
             return resultChild.Error;
         if(resultChild.Value == null)

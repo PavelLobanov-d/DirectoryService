@@ -3,6 +3,7 @@ using DirectoryService.Contracts;
 using DirectoryService.Contracts.Departments;
 using DirectoryService.Core.Departments;
 using DirectoryService.Core.Departments.Commands.ChangeParent;
+using DirectoryService.Core.Departments.Commands.ChangeChiefPositionMatrix;
 using DirectoryService.Core.Departments.Commands.Create;
 using DirectoryService.Core.Departments.Commands.Delete;
 using DirectoryService.Core.Departments.Commands.DetachLocation;
@@ -186,6 +187,24 @@ public class DepartmentController : ControllerBase
         CancellationToken cancellationToken)
     {
         var command = new ChangeDepartmentParentCommand(departmentId, request?.ParentId);
+        return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    [HttpPut("{departmentId:guid}/chief-position")]
+    [ProducesResponseType<Envelope<bool>>(200)]
+    [ProducesResponseType<Envelope>(400)]
+    [ProducesResponseType<Envelope>(404)]
+    [ProducesResponseType<Envelope>(409)]
+    [ProducesResponseType<Envelope>(500)]
+    public async Task<EndPointResult<bool>> ChangeChiefPositionAsync(
+        [FromServices] ICommandHandler<bool, DepartmentChangeChiefPositionMatrixCommand> handler,
+        [FromRoute] Guid departmentId,
+        [FromBody] Guid newChiefPositionMatrixId,
+        CancellationToken cancellationToken)
+    {
+        var command = new DepartmentChangeChiefPositionMatrixCommand(
+            departmentId,
+            newChiefPositionMatrixId);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 

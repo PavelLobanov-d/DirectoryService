@@ -27,6 +27,16 @@ try
 
     builder.Services.AddProgramDependencies(builder.Configuration);
 
+    builder.Services.AddCors(options =>
+    {
+        options.AddDefaultPolicy(policy =>
+        {
+            policy.WithOrigins("http://localhost:3000")
+                .AllowAnyHeader()
+                .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE");
+        });
+    });
+
     builder.Services.AddSingleton<IDbConnectionFactory, NpgsqlConnectionFactory>(_ => new NpgsqlConnectionFactory(connectionString));
     builder.Services.AddDbContext<DirectoryServiceDbContext>(options =>
         options.UseNpgsql(connectionString));
@@ -38,6 +48,8 @@ try
     WebApplication app = builder.Build();
 
     app.UseSharedSerilogRequestLogging();
+
+    app.UseCors();
 
     app.UseExceptionMiddleware();
 
