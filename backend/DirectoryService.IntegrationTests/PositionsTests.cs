@@ -82,4 +82,52 @@ public sealed class PositionsTests : IntegrationTestBase
         Assert.NotNull(listEnvelope.Result);
         Assert.DoesNotContain(listEnvelope.Result, position => position.Id == childId);
     }
+
+    [Fact]
+    public async Task Search_ReturnsMatchesWithLtreeAncestorsAndValidatesQueryLength()
+    {
+        Guid directorId = await CreatePositionAsync("Director", "director");
+        Guid managerId = await CreatePositionAsync("Manager", "manager", directorId);
+        Guid engineerId = await CreatePositionAsync("Engineer", "engineer", managerId);
+
+        HttpResponseMessage response = await Client.GetAsync("/positions/search?q=ENGI");
+        ApiEnvelope<List<PositionMatrixTreeSearchItemResponse>> envelope =
+            await ReadEnvelopeAsync<List<PositionMatrixTreeSearchItemResponse>>(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(envelope.Result);
+        PositionMatrixTreeSearchItemResponse item = Assert.Single(envelope.Result);
+        Assert.Equal(engineerId, item.Id);
+        Assert.Equal("director.manager.engineer", item.Path);
+        Assert.Equal(2, item.Depth);
+        Assert.False(item.HasChildren);
+        Assert.Equal(0, item.ChildrenCount);
+        Assert.Equal(2, item.Ancestors.Count);
+        Assert.Equal(directorId, item.Ancestors[0].Id);
+        Assert.Equal(managerId, item.Ancestors[1].Id);
+
+        HttpResponseMessage shortResponse = await Client.GetAsync("/positions/search?q=e");
+        Assert.Equal(HttpStatusCode.BadRequest, shortResponse.StatusCode);
+
+        HttpResponseMessage emptyResponse = await Client.GetAsync("/positions/search");
+        Assert.Equal(HttpStatusCode.BadRequest, emptyResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task Search_ExcludesSoftDeletedPositions()
+    {
+        Guid rootId = await CreatePositionAsync("Director", "director");
+        Guid childId = await CreatePositionAsync("Manager", "manager", rootId);
+
+        HttpResponseMessage deleteResponse = await Client.DeleteAsync($"/positions/{childId}");
+        Assert.Equal(HttpStatusCode.OK, deleteResponse.StatusCode);
+
+        HttpResponseMessage response = await Client.GetAsync("/positions/search?q=manager");
+        ApiEnvelope<List<PositionMatrixTreeSearchItemResponse>> envelope =
+            await ReadEnvelopeAsync<List<PositionMatrixTreeSearchItemResponse>>(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(envelope.Result);
+        Assert.Empty(envelope.Result);
+    }
 }

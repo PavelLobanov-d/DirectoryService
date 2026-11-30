@@ -9,6 +9,7 @@ using DirectoryService.Core.PositionsMatrix.Commands.Update;
 using DirectoryService.Core.PositionsMatrix.Queries.Get;
 using DirectoryService.Core.PositionsMatrix.Queries.GetById;
 using DirectoryService.Core.PositionsMatrix.Queries.GetByParentId;
+using DirectoryService.Core.PositionsMatrix.Queries.Search;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DirectoryService.Controllers.PositionsMatrix;
@@ -74,6 +75,19 @@ public class PositionMatrixController : ControllerBase
         CancellationToken cancellationToken)
     {
         var command = new PositionMatrixGetByParentIdCommand(positionMatrixId);
+        return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    [HttpGet("search")]
+    [ProducesResponseType<Envelope<List<PositionMatrixTreeSearchItemResponse>>>(200)]
+    [ProducesResponseType<Envelope>(500)]
+    [ProducesResponseType<Envelope>(400)]
+    public async Task<EndPointResult<List<PositionMatrixTreeSearchItemResponse>>> SearchAsync(
+        [FromServices] ICommandHandler<List<PositionMatrixTreeSearchItemResponse>, PositionMatrixSearchCommand> handler,
+        [FromQuery] string? q,
+        CancellationToken cancellationToken)
+    {
+        var command = new PositionMatrixSearchCommand(q ?? string.Empty);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 
