@@ -118,7 +118,12 @@ export default function DepartmentDetails({
     mutationFn: (updates: UpdateDepartmentDto) =>
       DepartmentsApi.updateDepartment(id, updates),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["departments"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["departments"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["statistics", "department", id],
+        }),
+      ]);
     },
   });
 

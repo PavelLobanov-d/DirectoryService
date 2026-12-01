@@ -38,6 +38,9 @@ export default function EditLocationDialog({
           queryKey: ["locations", "details", location.id],
         }),
         queryClient.invalidateQueries({ queryKey: ["locations", "list"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["statistics", "office", location.id],
+        }),
       ]);
       setOpen(false);
     },

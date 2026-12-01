@@ -67,7 +67,7 @@ export default function Home() {
                   {description}
                 </CardDescription>
               </CardHeader>
-              <CardFooter className="justify-between">
+              <CardFooter className="mt-auto justify-between">
                 <span className="text-sm font-medium">Открыть раздел</span>
                 <ArrowUpRight
                   aria-hidden="true"

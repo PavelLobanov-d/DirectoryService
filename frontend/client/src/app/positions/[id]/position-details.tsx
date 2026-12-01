@@ -89,7 +89,12 @@ export default function PositionDetails({
     mutationFn: (updates: UpdatePositionMatrixDto) =>
       PositionsApi.updatePosition(id, updates),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["positions"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["positions"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["statistics", "position", id],
+        }),
+      ]);
       setIsEditMode(false);
     },
   });

@@ -1,10 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type MouseEvent } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { History, X } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { DepartmentsApi } from "@/entities/departments/api";
+import { LocationsApi } from "@/entities/locations/api";
+import { PositionsApi } from "@/entities/positions/api";
 import { StatisticsApi } from "@/entities/statistics/api";
 import type { StatisticEvent } from "@/entities/statistics/types";
 import { getApiErrorMessage } from "@/shared/api/get-api-error-message";
@@ -30,6 +34,12 @@ const entityPaths: Record<string, string> = {
   PositionMatrix: "positions",
 };
 
+type EntityTarget = {
+  href: string;
+  typeName: string;
+  id: string;
+};
+
 function formatDateTime(value: string) {
   return new Intl.DateTimeFormat("ru-RU", {
     dateStyle: "medium",
@@ -37,17 +47,23 @@ function formatDateTime(value: string) {
   }).format(new Date(value));
 }
 
-function getEntityHref(typeName: string | null, id: string | null) {
+function getEntityTarget(typeName: string | null, id: string | null) {
   if (!typeName || !id) {
     return null;
   }
 
   const path = entityPaths[typeName];
-  return path ? `/${path}/${id}` : null;
+  return path ? { href: `/${path}/${id}`, typeName, id } : null;
 }
 
-function StatisticEventItem({ event }: { event: StatisticEvent }) {
-  const target = getEntityHref(event.parentTypeName, event.parentId);
+function StatisticEventItem({
+  event,
+  onOpenEntity,
+}: {
+  event: StatisticEvent;
+  onOpenEntity: (target: EntityTarget) => void;
+}) {
+  const target = getEntityTarget(event.parentTypeName, event.parentId);
 
   return (
     <li className="rounded-lg border p-4">
@@ -60,7 +76,22 @@ function StatisticEventItem({ event }: { event: StatisticEvent }) {
       </div>
       {target && (
         <Link
-          href={target}
+          href={target.href}
+          onClick={(clickEvent: MouseEvent<HTMLAnchorElement>) => {
+            if (
+              clickEvent.defaultPrevented ||
+              clickEvent.button !== 0 ||
+              clickEvent.metaKey ||
+              clickEvent.ctrlKey ||
+              clickEvent.shiftKey ||
+              clickEvent.altKey
+            ) {
+              return;
+            }
+
+            clickEvent.preventDefault();
+            onOpenEntity(target);
+          }}
           className="mt-3 inline-block text-sm text-primary hover:underline"
         >
           Открыть связанный объект
@@ -75,7 +106,63 @@ export default function EntityStatisticsDialog({
   entityName,
   entityType,
 }: EntityStatisticsDialogProps) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!toastMessage) {
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => setToastMessage(null), 3500);
+    return () => window.clearTimeout(timeoutId);
+  }, [toastMessage]);
+
+  const openEntity = async (target: EntityTarget) => {
+    setToastMessage(null);
+
+    try {
+      let href = target.href;
+
+      switch (target.typeName) {
+        case "Department":
+          await queryClient.fetchQuery({
+            queryKey: ["departments", "details", target.id],
+            queryFn: () => DepartmentsApi.getById(target.id),
+          });
+          break;
+        case "Location":
+          try {
+            await queryClient.fetchQuery({
+              queryKey: ["locations", "details", target.id, false],
+              queryFn: () => LocationsApi.getLocationById(target.id, false),
+            });
+          } catch {
+            await queryClient.fetchQuery({
+              queryKey: ["locations", "details", target.id, true],
+              queryFn: () => LocationsApi.getLocationById(target.id, true),
+            });
+            href = `${href}?isDeleted=true`;
+          }
+          break;
+        case "PositionMatrix":
+          await queryClient.fetchQuery({
+            queryKey: ["positions", "details", target.id],
+            queryFn: () => PositionsApi.getById(target.id),
+          });
+          break;
+        default:
+          throw new Error("Unsupported statistics object type");
+      }
+
+      setOpen(false);
+      router.push(href);
+    } catch {
+      setToastMessage("Объект не найден");
+    }
+  };
 
   const statisticsQuery = useQuery({
     queryKey: ["statistics", entityType, entityId],
@@ -133,6 +220,7 @@ export default function EntityStatisticsDialog({
                   <StatisticEventItem
                     key={event.id}
                     event={event}
+                    onOpenEntity={openEntity}
                   />
                 ))}
               </ul>
@@ -143,6 +231,14 @@ export default function EntityStatisticsDialog({
             )}
           </div>
         </Dialog.Popup>
+        {toastMessage && (
+          <div
+            role="alert"
+            className="fixed bottom-4 left-1/2 z-[70] -translate-x-1/2 rounded-lg border bg-background px-4 py-3 text-sm text-foreground shadow-lg"
+          >
+            {toastMessage}
+          </div>
+        )}
       </Dialog.Portal>
     </Dialog.Root>
   );
