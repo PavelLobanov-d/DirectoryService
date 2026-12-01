@@ -25,7 +25,12 @@ public class GetDepartmentsHandler : ICommandHandler<GetDepartmentsResponse, Get
         };
 
     private const string FilteredDepartmentsCte = """
-        WITH filtered_departments AS (
+        WITH excluded_paths AS (
+            SELECT ex.path
+            FROM departments AS ex
+            WHERE ex.id = ANY(@excludedIds)
+        ),
+        filtered_departments AS (
             SELECT fd.id,
                    fd.name,
                    fd.slug,
@@ -35,6 +40,11 @@ public class GetDepartmentsHandler : ICommandHandler<GetDepartmentsResponse, Get
                    fd.deleted_at
             FROM departments AS fd
             WHERE ((@isDeleted IS NULL AND fd.deleted_at IS NULL) OR (fd.deleted_at IS NOT NULL) = @isDeleted)
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM excluded_paths ep
+                  WHERE fd.path <@ ep.path
+              )
               AND (
                   @searchPattern IS NULL
                   OR fd.name ILIKE @searchPattern ESCAPE '\'
@@ -152,6 +162,7 @@ public class GetDepartmentsHandler : ICommandHandler<GetDepartmentsResponse, Get
             pageSize,
             offset,
             isDeleted,
+            excludedIds = request.ExcludedIds ?? [],
         };
 
         using IDbConnection connection = await _connectionFactory

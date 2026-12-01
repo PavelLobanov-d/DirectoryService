@@ -228,6 +228,43 @@ public sealed class PositionsTests : IntegrationTestBase
         Assert.NotNull(searchEnvelope.Result);
         Assert.Equal(1L, searchEnvelope.Result.TotalCount);
         Assert.Equal(alphaId, searchEnvelope.Result.Items[0].Id);
+
+        HttpResponseMessage excludedResponse =
+            await Client.GetAsync($"/positions?excludedIds={gammaId}");
+        ApiEnvelope<PagedResult<GetPositionMatrixResponse>> excludedEnvelope =
+            await ReadEnvelopeAsync<PagedResult<GetPositionMatrixResponse>>(excludedResponse);
+
+        Assert.Equal(HttpStatusCode.OK, excludedResponse.StatusCode);
+        Assert.NotNull(excludedEnvelope.Result);
+        Assert.Equal(1L, excludedEnvelope.Result.TotalCount);
+        Assert.Equal(alphaId, excludedEnvelope.Result.Items[0].Id);
+    }
+
+    [Fact]
+    public async Task ListPositions_ExcludesSubtrees()
+    {
+        Guid rootId = await CreatePositionAsync("Director", "director");
+        Guid childId = await CreatePositionAsync("Manager", "manager", rootId);
+
+        HttpResponseMessage rootExcludedResponse =
+            await Client.GetAsync($"/positions?excludedIds={rootId}");
+        ApiEnvelope<PagedResult<GetPositionMatrixResponse>> rootExcludedEnvelope =
+            await ReadEnvelopeAsync<PagedResult<GetPositionMatrixResponse>>(rootExcludedResponse);
+
+        Assert.Equal(HttpStatusCode.OK, rootExcludedResponse.StatusCode);
+        Assert.NotNull(rootExcludedEnvelope.Result);
+        Assert.Equal(0L, rootExcludedEnvelope.Result.TotalCount);
+        Assert.Empty(rootExcludedEnvelope.Result.Items);
+
+        HttpResponseMessage childExcludedResponse =
+            await Client.GetAsync($"/positions?excludedIds={childId}");
+        ApiEnvelope<PagedResult<GetPositionMatrixResponse>> childExcludedEnvelope =
+            await ReadEnvelopeAsync<PagedResult<GetPositionMatrixResponse>>(childExcludedResponse);
+
+        Assert.Equal(HttpStatusCode.OK, childExcludedResponse.StatusCode);
+        Assert.NotNull(childExcludedEnvelope.Result);
+        Assert.Equal(1L, childExcludedEnvelope.Result.TotalCount);
+        Assert.Equal(rootId, childExcludedEnvelope.Result.Items[0].Id);
     }
 
     [Theory]

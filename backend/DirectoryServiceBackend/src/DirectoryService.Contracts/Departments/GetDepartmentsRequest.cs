@@ -12,4 +12,5 @@ public record GetDepartmentsRequest(
     string? SortDir,
     int? Page,
     int? PageSize,
-    bool? IsDeleted);
+    bool? IsDeleted,
+    Guid[]? ExcludedIds);

@@ -306,6 +306,55 @@ public sealed class DepartmentsTests : IntegrationTestBase
         Assert.Equal(alphaId, searchEnvelope.Result.Items[0].Id);
     }
 
+    [Fact]
+    public async Task ListDepartments_ExcludesRequestedIds()
+    {
+        Guid chiefId = await CreatePositionAsync("Director", "director");
+        Guid childChiefId = await CreatePositionAsync("Manager", "manager", chiefId);
+        Guid locationId = await CreateLocationAsync("Exclude Office", "Exclude street 1");
+
+        Guid excludedId = await CreateDepartmentAsync(
+            "Excluded Dept",
+            "excludeddept",
+            chiefId,
+            locationsId: locationId);
+        Guid excludedChildId = await CreateDepartmentAsync(
+            "Excluded Child Dept",
+            "excludedchilddept",
+            childChiefId,
+            excludedId,
+            locationId);
+        Guid keptId = await CreateDepartmentAsync(
+            "Kept Dept",
+            "keptdept",
+            chiefId,
+            locationsId: locationId);
+
+        HttpResponseMessage oneExcludedResponse = await Client.GetAsync(
+            $"/departments?excludedIds={excludedId}&pageSize=100");
+        ApiEnvelope<GetDepartmentsResponse> oneExcludedEnvelope =
+            await ReadEnvelopeAsync<GetDepartmentsResponse>(oneExcludedResponse);
+
+        Assert.Equal(HttpStatusCode.OK, oneExcludedResponse.StatusCode);
+        Assert.NotNull(oneExcludedEnvelope.Result);
+        Assert.Equal(1L, oneExcludedEnvelope.Result.TotalCount);
+        Assert.Single(oneExcludedEnvelope.Result.Items);
+        Assert.Equal(keptId, oneExcludedEnvelope.Result.Items[0].Id);
+        Assert.DoesNotContain(
+            oneExcludedEnvelope.Result.Items,
+            item => item.Id == excludedChildId);
+
+        HttpResponseMessage bothExcludedResponse = await Client.GetAsync(
+            $"/departments?excludedIds={excludedId}&excludedIds={keptId}");
+        ApiEnvelope<GetDepartmentsResponse> bothExcludedEnvelope =
+            await ReadEnvelopeAsync<GetDepartmentsResponse>(bothExcludedResponse);
+
+        Assert.Equal(HttpStatusCode.OK, bothExcludedResponse.StatusCode);
+        Assert.NotNull(bothExcludedEnvelope.Result);
+        Assert.Equal(0L, bothExcludedEnvelope.Result.TotalCount);
+        Assert.Empty(bothExcludedEnvelope.Result.Items);
+    }
+
     [Theory]
     [InlineData("/departments?page=0")]
     [InlineData("/departments?sortBy=rawSql")]

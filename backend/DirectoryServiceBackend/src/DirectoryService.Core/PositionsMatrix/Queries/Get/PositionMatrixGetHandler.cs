@@ -27,7 +27,12 @@ public class PositionMatrixGetHandler
         };
 
     private const string FilteredPositionsCte = """
-        WITH filtered_positions AS (
+        WITH excluded_paths AS (
+            SELECT ex.path
+            FROM positionsmatrix AS ex
+            WHERE ex.id = ANY(@excludedIds)
+        ),
+        filtered_positions AS (
             SELECT fp.id,
                    fp.name,
                    fp.slug,
@@ -37,6 +42,11 @@ public class PositionMatrixGetHandler
                    fp.deleted_at
             FROM positionsmatrix AS fp
             WHERE ((@isDeleted IS NULL AND fp.deleted_at IS NULL) OR (fp.deleted_at IS NOT NULL) = @isDeleted)
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM excluded_paths ep
+                  WHERE fp.path <@ ep.path
+              )
               AND (
                   @searchPattern IS NULL
                   OR fp.name ILIKE @searchPattern ESCAPE '\'
@@ -129,6 +139,7 @@ public class PositionMatrixGetHandler
             pageSize,
             offset,
             isDeleted,
+            excludedIds = request.ExcludedIds ?? [],
         };
 
         using IDbConnection connection = await _connectionFactory

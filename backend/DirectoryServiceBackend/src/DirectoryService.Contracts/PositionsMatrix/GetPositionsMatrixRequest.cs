@@ -1,4 +1,4 @@
-namespace DirectoryService.Contracts.PositionsMatrix;
+﻿namespace DirectoryService.Contracts.PositionsMatrix;
 
 public record GetPositionsMatrixRequest(
     string? Search,
@@ -6,4 +6,6 @@ public record GetPositionsMatrixRequest(
     string? SortDir,
     int? Page,
     int? PageSize,
-    bool? IsDeleted);
+    bool? IsDeleted,
+    Guid[]? ExcludedIds
+);
