@@ -123,6 +123,19 @@ public class DeleteDepartmentHandler : ICommandHandler<bool, DeleteDepartmentCom
                 cancellationToken).ConfigureAwait(false);
 
             _logger.LogInformation("Deleting of Department {DepartmentId}", department.Id);
+
+            if (department.ParentId is { } parentId)
+            {
+                await _stats.CreateAsync(
+                    parentId.Value,
+                    nameof(Department),
+                    Statistica.Level.INFO,
+                    Statistica.Action.DETACH,
+                    $"Отсоединён департамент {department.Name}",
+                    department.Id.Value,
+                    nameof(Department),
+                    cancellationToken).ConfigureAwait(false);
+            }
         }
 
         var saveResult = await _transactionManager.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

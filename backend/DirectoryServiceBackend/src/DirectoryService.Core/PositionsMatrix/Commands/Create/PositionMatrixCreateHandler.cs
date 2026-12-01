@@ -123,6 +123,16 @@ public class PositionMatrixCreateHandler : ICommandHandler<CreatedObjectGuid, Po
                 parent.Id.Value,
                 parent.GetType().Name,
                 cancellationToken).ConfigureAwait(false);
+
+            await _stats.CreateAsync(
+                parent.Id.Value,
+                parent.GetType().Name,
+                Statistica.Level.INFO,
+                Statistica.Action.ATTACH,
+                $"Присоединена должность {positionMatrix.Name.Value}",
+                resultAdd.Value,
+                positionMatrix.GetType().Name,
+                cancellationToken).ConfigureAwait(false);
         }
 
         var saveResult = await _transactionManager.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

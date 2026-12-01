@@ -141,6 +141,16 @@ public class DepartmentLinkPositionHandler : ICommandHandler<CreatedObjectGuid, 
             typeof(Department).Name,
             cancellationToken).ConfigureAwait(false);
 
+        await _stats.CreateAsync(
+            department.Id.Value,
+            typeof(Department).Name,
+            Statistica.Level.INFO,
+            Statistica.Action.ATTACH,
+            $"Присоединена должность {positionMatrix.Name.Value}",
+            positionMatrix.Id.Value,
+            positionMatrix.GetType().Name,
+            cancellationToken).ConfigureAwait(false);
+
         var saveResult = await _transactionManager.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {

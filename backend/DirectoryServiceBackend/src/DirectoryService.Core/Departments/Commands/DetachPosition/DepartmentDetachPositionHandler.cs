@@ -81,6 +81,16 @@ public class DepartmentDetachPositionHandler : ICommandHandler<bool, DepartmentD
                 link.DepartmentId.Value,
                 typeof(Department).Name,
                 cancellationToken).ConfigureAwait(false);
+
+            await _stats.CreateAsync(
+                link.DepartmentId.Value,
+                typeof(Department).Name,
+                Statistica.Level.INFO,
+                Statistica.Action.DETACH,
+                $"Отсоединена должность {link.PositionMatrix.Name.Value}",
+                link.PositionMatrixId.Value,
+                typeof(PositionMatrix).Name,
+                cancellationToken).ConfigureAwait(false);
         }
 
         var saveResult = await _transactionManager.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

@@ -105,6 +105,16 @@ public class DepartmentLinkLocationHandler : ICommandHandler<CreatedObjectGuid, 
             department.GetType().Name,
             cancellationToken).ConfigureAwait(false);
 
+        await _stats.CreateAsync(
+            department.Id.Value,
+            department.GetType().Name,
+            Statistica.Level.INFO,
+            Statistica.Action.ATTACH,
+            $"Присоединена локация {location.Name.Value}",
+            location.Id.Value,
+            location.GetType().Name,
+            cancellationToken).ConfigureAwait(false);
+
         var saveResult = await _transactionManager.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {

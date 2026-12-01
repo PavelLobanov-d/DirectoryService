@@ -128,6 +128,26 @@ public class DepartmentChangeChiefPositionMatrixHandler : ICommandHandler<bool, 
             parentTypeName: null,
             cancellationToken).ConfigureAwait(false);
 
+        await _stats.CreateAsync(
+            currentChiefPositionResult.Value.PositionMatrixId.Value,
+            nameof(PositionMatrix),
+            Statistica.Level.FINE,
+            Statistica.Action.DETACH,
+            $"Отсоединена должность руководителя {department.Name}",
+            department.Id.Value,
+            nameof(Department),
+            cancellationToken).ConfigureAwait(false);
+
+        await _stats.CreateAsync(
+            newChiefPositionMatrix.Id.Value,
+            nameof(PositionMatrix),
+            Statistica.Level.FINE,
+            Statistica.Action.ATTACH,
+            $"Присоединена должность руководителя {department.Name}",
+            department.Id.Value,
+            nameof(Department),
+            cancellationToken).ConfigureAwait(false);
+
         var saveResult = await _transactionManager.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         if (saveResult.IsFailure)
         {

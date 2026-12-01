@@ -102,6 +102,16 @@ public class DepartmentDetachLocationHandler : ICommandHandler<bool, DepartmentD
                 department.Id.Value,
                 department.GetType().Name,
             cancellationToken).ConfigureAwait(false);
+
+            await _stats.CreateAsync(
+                department.Id.Value,
+                department.GetType().Name,
+                Statistica.Level.INFO,
+                Statistica.Action.DETACH,
+                $"Отсоединена локация {location.Name.Value}",
+                location.Id.Value,
+                location.GetType().Name,
+            cancellationToken).ConfigureAwait(false);
         }
         if (resultDelete.IsSuccess)
         {

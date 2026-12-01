@@ -193,46 +193,70 @@ public class ChangePositionMatrixParentHandler
                     cancellationToken: cancellationToken))
                 .ConfigureAwait(false);
 
-            if (position.ParentId is Guid oldParentId)
+            Error? statisticsError = null;
+
+            async Task WriteStatisticaAsync(
+                Guid objectId,
+                Guid parentId,
+                Statistica.Action action,
+                string description)
             {
-                Result<Guid, Error> detachResult = await _statisticsService.CreateAsync(
-                    command.PositionMatrixId,
+                Result<Guid, Error> result = await _statisticsService.CreateAsync(
+                    objectId,
                     nameof(PositionMatrix),
                     Statistica.Level.FINE,
-                    Statistica.Action.DETACH,
-                    $"Отсоединён от {position.Path}",
-                    oldParentId,
+                    action,
+                    description,
+                    parentId,
                     nameof(PositionMatrix),
                     connection,
                     transaction,
                     cancellationToken).ConfigureAwait(false);
 
-                if (detachResult.IsFailure)
-                {
-                    transaction.Rollback();
-                    return detachResult.Error.ToErrors();
-                }
+                if (result.IsFailure)
+                    statisticsError ??= result.Error;
+            }
+
+            if (position.ParentId is Guid oldParentId)
+            {
+                string oldParentName = await GetParentNameAsync(
+                    connection,
+                    transaction,
+                    oldParentId,
+                    cancellationToken).ConfigureAwait(false);
+
+                await WriteStatisticaAsync(
+                    command.PositionMatrixId,
+                    oldParentId,
+                    Statistica.Action.DETACH,
+                    $"Отсоединён от {oldParentName}").ConfigureAwait(false);
+
+                await WriteStatisticaAsync(
+                    oldParentId,
+                    command.PositionMatrixId,
+                    Statistica.Action.DETACH,
+                    $"Отсоединена должность {position.Name}").ConfigureAwait(false);
             }
 
             if (moved.ParentId is Guid newParentId && parent is not null)
             {
-                Result<Guid, Error> attachResult = await _statisticsService.CreateAsync(
+                await WriteStatisticaAsync(
                     command.PositionMatrixId,
-                    nameof(PositionMatrix),
-                    Statistica.Level.FINE,
-                    Statistica.Action.ATTACH,
-                    $"Присоединён к {parent.Path}",
                     newParentId,
-                    nameof(PositionMatrix),
-                    connection,
-                    transaction,
-                    cancellationToken).ConfigureAwait(false);
+                    Statistica.Action.ATTACH,
+                    $"Присоединён к {parent.Name}").ConfigureAwait(false);
 
-                if (attachResult.IsFailure)
-                {
-                    transaction.Rollback();
-                    return attachResult.Error.ToErrors();
-                }
+                await WriteStatisticaAsync(
+                    newParentId,
+                    command.PositionMatrixId,
+                    Statistica.Action.ATTACH,
+                    $"Присоединена должность {position.Name}").ConfigureAwait(false);
+            }
+
+            if (statisticsError is not null)
+            {
+                transaction.Rollback();
+                return statisticsError.ToErrors();
             }
 
             transaction.Commit();
@@ -313,6 +337,23 @@ public class ChangePositionMatrixParentHandler
         {
             // Транзакция уже завершена или соединение закрыто.
         }
+    }
+
+    private static async Task<string> GetParentNameAsync(
+        IDbConnection connection,
+        IDbTransaction transaction,
+        Guid parentId,
+        CancellationToken cancellationToken)
+    {
+        string? name = await connection
+            .QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+                "SELECT name FROM positionsmatrix WHERE id = @parentId;",
+                new { parentId },
+                transaction,
+                cancellationToken: cancellationToken))
+            .ConfigureAwait(false);
+
+        return name ?? parentId.ToString();
     }
 
     private static bool IsDescendantOf(string candidatePath, string ancestorPath) =>

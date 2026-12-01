@@ -138,6 +138,19 @@ public class PositionMatrixDeleteHandler : ICommandHandler<bool, PositionMatrixD
                 positionMatrix.ParentId != null ? nameof(PositionMatrix) : null,
                 cancellationToken).ConfigureAwait(false);
             _logger.LogInformation("Deleting of PositionMatrix {PositionMatrixId}", positionMatrix.Id);
+
+            if (positionMatrix.ParentId is PositionMatrixId parentId)
+            {
+                await _stats.CreateAsync(
+                    parentId.Value,
+                    nameof(PositionMatrix),
+                    Statistica.Level.INFO,
+                    Statistica.Action.DETACH,
+                    $"Отсоединена должность {positionMatrix.Name}",
+                    positionMatrix.Id.Value,
+                    nameof(PositionMatrix),
+                    cancellationToken).ConfigureAwait(false);
+            }
         }
 
         var saveResult = await _transactionManager.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

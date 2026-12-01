@@ -83,6 +83,18 @@ public sealed class StatisticsTests : IntegrationTestBase
                 && item.Action == (int)Statistica.Action.ATTACH);
         Assert.All(envelope.Result, item => Assert.Equal(rootId, item.ParentId));
 
+        HttpResponseMessage rootObjectResponse = await Client.GetAsync(
+            $"/statistics/by-object/{rootId}");
+        ApiEnvelope<List<StatisticaResponse>> rootObjectEnvelope =
+            await ReadEnvelopeAsync<List<StatisticaResponse>>(rootObjectResponse);
+
+        Assert.NotNull(rootObjectEnvelope.Result);
+        Assert.Contains(
+            rootObjectEnvelope.Result,
+            item => item.ObjectId == rootId
+                && item.ParentId == childId
+                && item.Action == (int)Statistica.Action.ATTACH);
+
         HttpResponseMessage missingResponse = await Client.GetAsync(
             $"/statistics/by-parent/{Guid.NewGuid()}");
         ApiEnvelope<List<StatisticaResponse>> missingEnvelope =
@@ -147,6 +159,30 @@ public sealed class StatisticsTests : IntegrationTestBase
             parentEnvelope.Result,
             item => item.ObjectId == childId
                 && item.Action == (int)Statistica.Action.ATTACH);
+
+        HttpResponseMessage oldParentResponse = await Client.GetAsync(
+            $"/statistics/by-object/{firstRootId}");
+        ApiEnvelope<List<StatisticaResponse>> oldParentEnvelope =
+            await ReadEnvelopeAsync<List<StatisticaResponse>>(oldParentResponse);
+
+        Assert.NotNull(oldParentEnvelope.Result);
+        Assert.Contains(
+            oldParentEnvelope.Result,
+            item => item.ObjectId == firstRootId
+                && item.ParentId == childId
+                && item.Action == (int)Statistica.Action.DETACH);
+
+        HttpResponseMessage newParentResponse = await Client.GetAsync(
+            $"/statistics/by-object/{secondRootId}");
+        ApiEnvelope<List<StatisticaResponse>> newParentEnvelope =
+            await ReadEnvelopeAsync<List<StatisticaResponse>>(newParentResponse);
+
+        Assert.NotNull(newParentEnvelope.Result);
+        Assert.Contains(
+            newParentEnvelope.Result,
+            item => item.ObjectId == secondRootId
+                && item.ParentId == childId
+                && item.Action == (int)Statistica.Action.ATTACH);
     }
 
     [Fact]
@@ -185,6 +221,21 @@ public sealed class StatisticsTests : IntegrationTestBase
             envelope.Result,
             item => item.Action == (int)Statistica.Action.DETACH
                 && item.ParentId == departmentId);
+
+        HttpResponseMessage departmentResponse = await Client.GetAsync(
+            $"/statistics/by-object/{departmentId}");
+        ApiEnvelope<List<StatisticaResponse>> departmentEnvelope =
+            await ReadEnvelopeAsync<List<StatisticaResponse>>(departmentResponse);
+
+        Assert.NotNull(departmentEnvelope.Result);
+        Assert.Contains(
+            departmentEnvelope.Result,
+            item => item.Action == (int)Statistica.Action.ATTACH
+                && item.ParentId == linkedLocationId);
+        Assert.Contains(
+            departmentEnvelope.Result,
+            item => item.Action == (int)Statistica.Action.DETACH
+                && item.ParentId == linkedLocationId);
     }
 
     [Fact]
@@ -213,6 +264,30 @@ public sealed class StatisticsTests : IntegrationTestBase
             envelope.Result,
             item => item.Action == (int)Statistica.Action.ATTACH
                 && item.ParentId == secondRootId);
+
+        HttpResponseMessage oldParentResponse = await Client.GetAsync(
+            $"/statistics/by-object/{firstRootId}");
+        ApiEnvelope<List<StatisticaResponse>> oldParentEnvelope =
+            await ReadEnvelopeAsync<List<StatisticaResponse>>(oldParentResponse);
+
+        Assert.NotNull(oldParentEnvelope.Result);
+        Assert.Contains(
+            oldParentEnvelope.Result,
+            item => item.ObjectId == firstRootId
+                && item.ParentId == childId
+                && item.Action == (int)Statistica.Action.DETACH);
+
+        HttpResponseMessage newParentResponse = await Client.GetAsync(
+            $"/statistics/by-object/{secondRootId}");
+        ApiEnvelope<List<StatisticaResponse>> newParentEnvelope =
+            await ReadEnvelopeAsync<List<StatisticaResponse>>(newParentResponse);
+
+        Assert.NotNull(newParentEnvelope.Result);
+        Assert.Contains(
+            newParentEnvelope.Result,
+            item => item.ObjectId == secondRootId
+                && item.ParentId == childId
+                && item.Action == (int)Statistica.Action.ATTACH);
     }
 }
 
