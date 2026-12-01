@@ -3,6 +3,7 @@ using CSharpFunctionalExtensions;
 using Dapper;
 using DirectoryService.Contracts.Departments;
 using DirectoryService.Core.Database;
+using DirectoryService.Domain.Departments;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
@@ -62,13 +63,16 @@ public class ChangeDepartmentParentHandler
         """;
 
     private readonly IDbConnectionFactory _connectionFactory;
+    private readonly IStatisticsService _statisticsService;
     private readonly ILogger<ChangeDepartmentParentHandler> _logger;
 
     public ChangeDepartmentParentHandler(
         IDbConnectionFactory connectionFactory,
+        IStatisticsService statisticsService,
         ILogger<ChangeDepartmentParentHandler> logger)
     {
         _connectionFactory = connectionFactory;
+        _statisticsService = statisticsService;
         _logger = logger;
     }
 
@@ -188,6 +192,48 @@ public class ChangeDepartmentParentHandler
                     transaction,
                     cancellationToken: cancellationToken))
                 .ConfigureAwait(false);
+
+            if (department.ParentId is Guid oldParentId)
+            {
+                Result<Guid, Error> detachResult = await _statisticsService.CreateAsync(
+                    command.DepartmentId,
+                    nameof(Department),
+                    Statistica.Level.FINE,
+                    Statistica.Action.DETACH,
+                    $"Отсоединён от {department.Path}",
+                    oldParentId,
+                    nameof(Department),
+                    connection,
+                    transaction,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (detachResult.IsFailure)
+                {
+                    transaction.Rollback();
+                    return detachResult.Error.ToErrors();
+                }
+            }
+
+            if (moved.ParentId is Guid newParentId && parent is not null)
+            {
+                Result<Guid, Error> attachResult = await _statisticsService.CreateAsync(
+                    command.DepartmentId,
+                    nameof(Department),
+                    Statistica.Level.FINE,
+                    Statistica.Action.ATTACH,
+                    $"Присоединён к {parent.Path}",
+                    newParentId,
+                    nameof(Department),
+                    connection,
+                    transaction,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (attachResult.IsFailure)
+                {
+                    transaction.Rollback();
+                    return attachResult.Error.ToErrors();
+                }
+            }
 
             transaction.Commit();
 

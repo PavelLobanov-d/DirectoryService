@@ -2,6 +2,7 @@
 using DirectoryService.Contracts.Locations;
 using DirectoryService.Core.Locations.Commands.Create;
 using DirectoryService.Core.Locations.Commands.Delete;
+using DirectoryService.Core.Locations.Commands.Restore;
 using DirectoryService.Core.Locations.Commands.Update;
 using DirectoryService.Core.Locations.Queries.Get;
 using DirectoryService.Core.Locations.Queries.GetById;
@@ -61,9 +62,10 @@ public class LocationController : ControllerBase
     public async Task<EndPointResult<GetLocationResponse>> GetByIdAsync(
         [FromServices] ICommandHandler<GetLocationResponse, LocationGetByIdCommand> handler,
         [FromRoute] Guid locationId,
+        [FromQuery] bool? isDeleted,
         CancellationToken cancellationToken)
     {
-        var command = new LocationGetByIdCommand(locationId);
+        var command = new LocationGetByIdCommand(locationId, isDeleted);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 
@@ -93,6 +95,20 @@ public class LocationController : ControllerBase
         CancellationToken cancellationToken)
     {
         var command = new LocationDeleteCommand(locationId);
+        return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    [HttpPost("{locationId:guid}/restore")]
+    [ProducesResponseType<Envelope<bool>>(200)]
+    [ProducesResponseType<Envelope>(500)]
+    [ProducesResponseType<Envelope>(404)]
+    [ProducesResponseType<Envelope>(409)]
+    public async Task<EndPointResult<bool>> RestoreAsync(
+        [FromServices] ICommandHandler<bool, LocationRestoreCommand> handler,
+        [FromRoute] Guid locationId,
+        CancellationToken cancellationToken)
+    {
+        var command = new LocationRestoreCommand(locationId);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 }

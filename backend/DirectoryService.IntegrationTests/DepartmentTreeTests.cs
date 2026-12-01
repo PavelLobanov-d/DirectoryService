@@ -238,7 +238,7 @@ public sealed class DepartmentTreeTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task TreeEndpoints_ExcludeSoftDeletedNodes()
+    public async Task TreeEndpoints_IncludeSoftDeletedNodesOnlyWhenRequested()
     {
         Guid chiefId = await CreatePositionAsync("Director", "director");
         Guid childChiefId = await CreatePositionAsync("Manager", "manager", chiefId);
@@ -250,8 +250,8 @@ public sealed class DepartmentTreeTests : IntegrationTestBase
             chiefId,
             locationsId: locationId);
         Guid childId = await CreateDepartmentAsync(
-            "Deleted Child",
-            "deletedchild",
+            "Unique Deleted Leaf",
+            "uniquedeletedleaf",
             childChiefId,
             rootId,
             locationId);
@@ -276,12 +276,50 @@ public sealed class DepartmentTreeTests : IntegrationTestBase
         Assert.NotNull(childrenEnvelope.Result);
         Assert.Empty(childrenEnvelope.Result);
 
+        string deletedDepartmentSearch = Uri.EscapeDataString("unique deleted");
         HttpResponseMessage searchResponse =
-            await Client.GetAsync("/departments/tree/search?q=deletedchild");
+            await Client.GetAsync(
+                $"/departments/tree/search?q={deletedDepartmentSearch}");
         ApiEnvelope<List<DepartmentTreeSearchItemResponse>> searchEnvelope =
             await ReadEnvelopeAsync<List<DepartmentTreeSearchItemResponse>>(searchResponse);
         Assert.NotNull(searchEnvelope.Result);
         Assert.Empty(searchEnvelope.Result);
+
+        HttpResponseMessage includeDeletedTreeResponse =
+            await Client.GetAsync("/departments/tree?includeDeleted=true");
+        ApiEnvelope<List<DepartmentTreeItemResponse>> includeDeletedTreeEnvelope =
+            await ReadEnvelopeAsync<List<DepartmentTreeItemResponse>>(
+                includeDeletedTreeResponse);
+        Assert.NotNull(includeDeletedTreeEnvelope.Result);
+        DepartmentTreeItemResponse rootWithDeletedChild = Assert.Single(
+            includeDeletedTreeEnvelope.Result,
+            item => item.Id == rootId);
+        Assert.True(rootWithDeletedChild.HasChildren);
+        Assert.Equal(1, rootWithDeletedChild.ChildrenCount);
+
+        HttpResponseMessage includeDeletedChildrenResponse =
+            await Client.GetAsync(
+                $"/departments/{rootId}/children?includeDeleted=true");
+        ApiEnvelope<List<DepartmentTreeItemResponse>> includeDeletedChildrenEnvelope =
+            await ReadEnvelopeAsync<List<DepartmentTreeItemResponse>>(
+                includeDeletedChildrenResponse);
+        Assert.NotNull(includeDeletedChildrenEnvelope.Result);
+        DepartmentTreeItemResponse deletedChild = Assert.Single(
+            includeDeletedChildrenEnvelope.Result);
+        Assert.Equal(childId, deletedChild.Id);
+        Assert.True(deletedChild.DeletedAt.HasValue);
+
+        HttpResponseMessage includeDeletedSearchResponse =
+            await Client.GetAsync(
+                $"/departments/tree/search?q={deletedDepartmentSearch}&includeDeleted=true");
+        ApiEnvelope<List<DepartmentTreeSearchItemResponse>> includeDeletedSearchEnvelope =
+            await ReadEnvelopeAsync<List<DepartmentTreeSearchItemResponse>>(
+                includeDeletedSearchResponse);
+        Assert.NotNull(includeDeletedSearchEnvelope.Result);
+        DepartmentTreeSearchItemResponse deletedSearchResult = Assert.Single(
+            includeDeletedSearchEnvelope.Result);
+        Assert.Equal(childId, deletedSearchResult.Id);
+        Assert.True(deletedSearchResult.DeletedAt.HasValue);
 
         HttpResponseMessage ancestorsResponse =
             await Client.GetAsync($"/departments/{childId}/ancestors");

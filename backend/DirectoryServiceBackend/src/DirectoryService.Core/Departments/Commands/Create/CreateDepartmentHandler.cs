@@ -196,9 +196,20 @@ public class CreateDepartmentHandler : ICommandHandler<CreatedObjectGuid, Create
             Statistica.Level.INFO,
             Statistica.Action.CREATE,
             $"Создание департамента {department.Name}",
-            parent?.Id.Value,
-            parent == null ? null : typeof(Department).Name,
             cancellationToken).ConfigureAwait(false);
+
+        if (parent is not null)
+        {
+            await _stats.CreateAsync(
+                resultAdd.Value,
+                department.GetType().Name,
+                Statistica.Level.INFO,
+                Statistica.Action.ATTACH,
+                $"Родительский департамент: {parent.Name.Value}",
+                parent.Id.Value,
+                typeof(Department).Name,
+                cancellationToken).ConfigureAwait(false);
+        }
 
         var saveResult = await _transactionManager.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         if (saveResult.IsFailure)

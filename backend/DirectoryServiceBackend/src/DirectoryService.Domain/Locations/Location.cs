@@ -27,6 +27,11 @@ public sealed class Location : ISoftDeletable
         DeletedAt ??= DateTime.UtcNow;
     }
 
+    public void Restore()
+    {
+        DeletedAt = null;
+    }
+
     private readonly List<DepartmentLocation> _departmentLocations = [];
     public IReadOnlyList<DepartmentLocation> DepartmentLocations => _departmentLocations;
 

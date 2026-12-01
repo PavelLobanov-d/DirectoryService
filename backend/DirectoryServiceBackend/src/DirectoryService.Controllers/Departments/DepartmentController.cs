@@ -116,9 +116,10 @@ public class DepartmentController : ControllerBase
     public async Task<EndPointResult<List<DepartmentTreeItemResponse>>> GetChildrenAsync(
         [FromServices] ICommandHandler<List<DepartmentTreeItemResponse>, GetDepartmentChildrenCommand> handler,
         [FromRoute] Guid departmentId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] bool includeDeleted = false)
     {
-        var command = new GetDepartmentChildrenCommand(departmentId);
+        var command = new GetDepartmentChildrenCommand(departmentId, includeDeleted);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 
@@ -140,9 +141,10 @@ public class DepartmentController : ControllerBase
     [ProducesResponseType<Envelope>(500)]
     public async Task<EndPointResult<List<DepartmentTreeItemResponse>>> GetTreeAsync(
         [FromServices] ICommandHandler<List<DepartmentTreeItemResponse>, GetDepartmentTreeCommand> handler,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] bool includeDeleted = false)
     {
-        return await handler.ExecuteAsync(new GetDepartmentTreeCommand(), cancellationToken)
+        return await handler.ExecuteAsync(new GetDepartmentTreeCommand(includeDeleted), cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -153,9 +155,10 @@ public class DepartmentController : ControllerBase
     public async Task<EndPointResult<List<DepartmentTreeSearchItemResponse>>> SearchTreeAsync(
         [FromServices] ICommandHandler<List<DepartmentTreeSearchItemResponse>, SearchDepartmentTreeCommand> handler,
         [FromQuery] string? q,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] bool includeDeleted = false)
     {
-        var command = new SearchDepartmentTreeCommand(q ?? string.Empty);
+        var command = new SearchDepartmentTreeCommand(q ?? string.Empty, includeDeleted);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 

@@ -1,4 +1,4 @@
-namespace DirectoryService.Contracts.Departments;
+﻿namespace DirectoryService.Contracts.Departments;
 
 public record DepartmentTreeItemResponse(
     Guid Id,
@@ -6,7 +6,9 @@ public record DepartmentTreeItemResponse(
     string Path,
     int Depth,
     bool HasChildren,
-    int ChildrenCount);
+    int ChildrenCount,
+    DateTime? DeletedAt,
+    DateTime? UpdatedAt);
 
 public record DepartmentAncestorResponse(
     Guid Id,
@@ -21,4 +23,6 @@ public record DepartmentTreeSearchItemResponse(
     int Depth,
     bool HasChildren,
     int ChildrenCount,
-    List<DepartmentAncestorResponse> Ancestors);
+    List<DepartmentAncestorResponse> Ancestors,
+    DateTime? DeletedAt,
+    DateTime? UpdatedAt);

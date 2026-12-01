@@ -37,17 +37,19 @@ public class SearchDepartmentTreeHandler
                 m.name,
                 m.path::text AS path,
                 nlevel(m.path) - 1 AS depth,
+                m.deleted_at AS deletedat,
+                m.updated_at AS updatedat,
                 EXISTS (
                     SELECT 1
                     FROM departments child
                     WHERE child.parentid = m.id
-                      AND child.deleted_at IS NULL
+                      AND (@includeDeleted OR child.deleted_at IS NULL)
                 ) AS haschildren,
                 (
                     SELECT count(*)::int
                     FROM departments child
                     WHERE child.parentid = m.id
-                      AND child.deleted_at IS NULL
+                      AND (@includeDeleted OR child.deleted_at IS NULL)
                 ) AS childrencount,
                 COALESCE((
                     SELECT jsonb_agg(
@@ -60,12 +62,12 @@ public class SearchDepartmentTreeHandler
                         ORDER BY nlevel(a.path)
                     )
                     FROM departments a
-                    WHERE a.deleted_at IS NULL
+                    WHERE (@includeDeleted OR a.deleted_at IS NULL)
                       AND a.path @> m.path
                       AND a.id <> m.id
                 ), '[]'::jsonb)::text AS ancestorsjson
             FROM departments m
-            WHERE m.deleted_at IS NULL
+            WHERE (@includeDeleted OR m.deleted_at IS NULL)
               AND lower(m.name) LIKE @pattern ESCAPE '\'
             ORDER BY nlevel(m.path), m.name, m.id
             LIMIT @limit;
@@ -78,7 +80,12 @@ public class SearchDepartmentTreeHandler
         IEnumerable<DepartmentTreeSearchRow> rows = await connection
             .QueryAsync<DepartmentTreeSearchRow>(new CommandDefinition(
                 sql,
-                new { pattern, limit = MAX_RESULTS },
+                new
+                {
+                    pattern,
+                    limit = MAX_RESULTS,
+                    includeDeleted = command.IncludeDeleted,
+                },
                 cancellationToken: cancellationToken))
             .ConfigureAwait(false);
 
@@ -92,7 +99,9 @@ public class SearchDepartmentTreeHandler
                 row.ChildrenCount,
                 JsonSerializer.Deserialize<List<DepartmentAncestorResponse>>(
                     row.AncestorsJson,
-                    JsonOptions) ?? []))
+                    JsonOptions) ?? [],
+                row.DeletedAt,
+                row.UpdatedAt))
             .ToList();
     }
 
@@ -102,6 +111,8 @@ public class SearchDepartmentTreeHandler
         public string Name { get; set; } = null!;
         public string Path { get; set; } = null!;
         public int Depth { get; set; }
+        public DateTime? DeletedAt { get; set; }
+        public DateTime? UpdatedAt { get; set; }
         public bool HasChildren { get; set; }
         public int ChildrenCount { get; set; }
         public string AncestorsJson { get; set; } = "[]";

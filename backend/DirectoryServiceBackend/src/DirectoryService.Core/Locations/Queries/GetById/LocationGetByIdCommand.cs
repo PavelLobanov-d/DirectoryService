@@ -1,4 +1,3 @@
-﻿
-namespace DirectoryService.Core.Locations.Queries.GetById;
+﻿namespace DirectoryService.Core.Locations.Queries.GetById;
 
-public record LocationGetByIdCommand(Guid LocationId) : ICommand;
+public record LocationGetByIdCommand(Guid LocationId, bool? IsDeleted = null) : ICommand;

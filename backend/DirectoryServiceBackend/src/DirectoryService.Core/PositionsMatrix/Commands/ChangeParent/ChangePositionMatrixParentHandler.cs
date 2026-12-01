@@ -3,6 +3,7 @@ using CSharpFunctionalExtensions;
 using Dapper;
 using DirectoryService.Contracts.PositionsMatrix;
 using DirectoryService.Core.Database;
+using DirectoryService.Domain.PositionsMatrix;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
@@ -62,13 +63,16 @@ public class ChangePositionMatrixParentHandler
         """;
 
     private readonly IDbConnectionFactory _connectionFactory;
+    private readonly IStatisticsService _statisticsService;
     private readonly ILogger<ChangePositionMatrixParentHandler> _logger;
 
     public ChangePositionMatrixParentHandler(
         IDbConnectionFactory connectionFactory,
+        IStatisticsService statisticsService,
         ILogger<ChangePositionMatrixParentHandler> logger)
     {
         _connectionFactory = connectionFactory;
+        _statisticsService = statisticsService;
         _logger = logger;
     }
 
@@ -188,6 +192,48 @@ public class ChangePositionMatrixParentHandler
                     transaction,
                     cancellationToken: cancellationToken))
                 .ConfigureAwait(false);
+
+            if (position.ParentId is Guid oldParentId)
+            {
+                Result<Guid, Error> detachResult = await _statisticsService.CreateAsync(
+                    command.PositionMatrixId,
+                    nameof(PositionMatrix),
+                    Statistica.Level.FINE,
+                    Statistica.Action.DETACH,
+                    $"Отсоединён от {position.Path}",
+                    oldParentId,
+                    nameof(PositionMatrix),
+                    connection,
+                    transaction,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (detachResult.IsFailure)
+                {
+                    transaction.Rollback();
+                    return detachResult.Error.ToErrors();
+                }
+            }
+
+            if (moved.ParentId is Guid newParentId && parent is not null)
+            {
+                Result<Guid, Error> attachResult = await _statisticsService.CreateAsync(
+                    command.PositionMatrixId,
+                    nameof(PositionMatrix),
+                    Statistica.Level.FINE,
+                    Statistica.Action.ATTACH,
+                    $"Присоединён к {parent.Path}",
+                    newParentId,
+                    nameof(PositionMatrix),
+                    connection,
+                    transaction,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (attachResult.IsFailure)
+                {
+                    transaction.Rollback();
+                    return attachResult.Error.ToErrors();
+                }
+            }
 
             transaction.Commit();
 

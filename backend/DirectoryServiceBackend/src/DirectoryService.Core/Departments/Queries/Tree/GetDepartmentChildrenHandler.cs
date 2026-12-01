@@ -25,13 +25,13 @@ public class GetDepartmentChildrenHandler
                 SELECT 1
                 FROM departments parent
                 WHERE parent.id = @departmentId
-                  AND parent.deleted_at IS NULL
+                  AND (@includeDeleted OR parent.deleted_at IS NULL)
             );
 
             SELECT
                 {DepartmentTreeSql.ItemColumns}
             FROM departments d
-            WHERE d.deleted_at IS NULL
+            WHERE (@includeDeleted OR d.deleted_at IS NULL)
               AND d.parentid = @departmentId
             ORDER BY d.name, d.id;
             """;
@@ -43,7 +43,11 @@ public class GetDepartmentChildrenHandler
         using SqlMapper.GridReader grid = await connection
             .QueryMultipleAsync(new CommandDefinition(
                 sql,
-                new { departmentId = command.DepartmentId },
+                new
+                {
+                    departmentId = command.DepartmentId,
+                    includeDeleted = command.IncludeDeleted,
+                },
                 cancellationToken: cancellationToken))
             .ConfigureAwait(false);
 

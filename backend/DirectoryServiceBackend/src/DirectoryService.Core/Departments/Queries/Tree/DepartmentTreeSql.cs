@@ -1,4 +1,4 @@
-using DirectoryService.Contracts.Departments;
+﻿using DirectoryService.Contracts.Departments;
 
 namespace DirectoryService.Core.Departments.Queries.Tree;
 
@@ -9,17 +9,19 @@ internal static class DepartmentTreeSql
         d.name,
         d.path::text AS path,
         nlevel(d.path) - 1 AS depth,
+        d.deleted_at AS deletedat,
+        d.updated_at AS updatedat,
         EXISTS (
             SELECT 1
             FROM departments child
             WHERE child.parentid = d.id
-              AND child.deleted_at IS NULL
+              AND (@includeDeleted OR child.deleted_at IS NULL)
         ) AS haschildren,
         (
             SELECT count(*)::int
             FROM departments child
             WHERE child.parentid = d.id
-              AND child.deleted_at IS NULL
+              AND (@includeDeleted OR child.deleted_at IS NULL)
         ) AS childrencount
         """;
 
@@ -37,8 +39,10 @@ internal sealed class DepartmentTreeRow
     public string Name { get; set; } = null!;
     public string Path { get; set; } = null!;
     public int Depth { get; set; }
+    public DateTime? DeletedAt { get; set; }
     public bool HasChildren { get; set; }
     public int ChildrenCount { get; set; }
+    public DateTime? UpdatedAt { get; set; }
 
     public DepartmentTreeItemResponse ToItemResponse() => new(
         Id,
@@ -46,7 +50,9 @@ internal sealed class DepartmentTreeRow
         Path,
         Depth,
         HasChildren,
-        ChildrenCount);
+        ChildrenCount,
+        DeletedAt,
+        UpdatedAt);
 }
 
 internal sealed class DepartmentAncestorRow

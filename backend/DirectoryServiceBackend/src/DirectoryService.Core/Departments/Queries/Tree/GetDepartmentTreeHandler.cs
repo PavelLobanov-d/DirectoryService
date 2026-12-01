@@ -24,7 +24,7 @@ public class GetDepartmentTreeHandler
             SELECT
                 {DepartmentTreeSql.ItemColumns}
             FROM departments d
-            WHERE d.deleted_at IS NULL
+            WHERE (@includeDeleted OR d.deleted_at IS NULL)
               AND d.parentid IS NULL
             ORDER BY d.name, d.id;
             """;
@@ -36,6 +36,7 @@ public class GetDepartmentTreeHandler
         IEnumerable<DepartmentTreeRow> rows = await connection
             .QueryAsync<DepartmentTreeRow>(new CommandDefinition(
                 sql,
+                new { includeDeleted = command.IncludeDeleted },
                 cancellationToken: cancellationToken))
             .ConfigureAwait(false);
 

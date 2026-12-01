@@ -29,6 +29,8 @@ public class LocationGetByIdsHandler : ICommandHandler<List<GetLocationResponse>
                 l.Id,
                 l.Name,
                 l.Address,
+                l.CreatedAt,
+                l.DeletedAt,
                 DepartmentIds = l.DepartmentLocations.Select(dl => dl.DepartmentId).ToList(),
             })
             .ToListAsync(cancellationToken)
@@ -39,6 +41,8 @@ public class LocationGetByIdsHandler : ICommandHandler<List<GetLocationResponse>
             row.Id.Value,
             row.Name.Value,
             row.Address.Value,
+            row.CreatedAt,
+            row.DeletedAt,
             row.DepartmentIds.Select(d => d.Value).ToList()))
         .OrderBy(l => l.Id)
         .ToList();

@@ -48,6 +48,33 @@ public sealed class LocationsTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task GetLocation_IsDeletedFlag_ReturnsSoftDeletedLocation()
+    {
+        Guid locationId = await CreateLocationAsync("Deleted Office", "Deleted street 1");
+
+        HttpResponseMessage deleteResponse = await Client.DeleteAsync($"/locations/{locationId}");
+        Assert.Equal(HttpStatusCode.OK, deleteResponse.StatusCode);
+
+        HttpResponseMessage activeResponse = await Client.GetAsync($"/locations/{locationId}");
+        Assert.Equal(HttpStatusCode.NotFound, activeResponse.StatusCode);
+
+        HttpResponseMessage deletedResponse =
+            await Client.GetAsync($"/locations/{locationId}?isDeleted=true");
+        ApiEnvelope<GetLocationResponse> deletedEnvelope =
+            await ReadEnvelopeAsync<GetLocationResponse>(deletedResponse);
+
+        Assert.Equal(HttpStatusCode.OK, deletedResponse.StatusCode);
+        Assert.NotNull(deletedEnvelope.Result);
+        Assert.Equal(locationId, deletedEnvelope.Result.Id);
+        Assert.Equal("Deleted Office", deletedEnvelope.Result.Name);
+        Assert.Empty(deletedEnvelope.Result.DepartmentIds);
+
+        HttpResponseMessage notDeletedResponse =
+            await Client.GetAsync($"/locations/{locationId}?isDeleted=false");
+        Assert.Equal(HttpStatusCode.NotFound, notDeletedResponse.StatusCode);
+    }
+
+    [Fact]
     public async Task DeleteLocation_MissingId_ReturnsNotFound()
     {
         HttpResponseMessage response = await Client.DeleteAsync($"/locations/{Guid.NewGuid()}");
@@ -58,6 +85,77 @@ public sealed class LocationsTests : IntegrationTestBase
         Assert.True(envelope.IsError);
         Assert.NotNull(envelope.Errors);
         Assert.Contains(envelope.Errors, error => error.Code == "record.not.found");
+    }
+
+    [Fact]
+    public async Task RestoreLocation_RestoresSoftDeletedLocation()
+    {
+        Guid locationId = await CreateLocationAsync("Restored Office", "Restored street 1");
+        HttpResponseMessage deleteResponse = await Client.DeleteAsync($"/locations/{locationId}");
+        Assert.Equal(HttpStatusCode.OK, deleteResponse.StatusCode);
+
+        HttpResponseMessage response = await Client.PostAsync(
+            $"/locations/{locationId}/restore",
+            content: null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        ApiEnvelope<bool?> envelope = await ReadEnvelopeAsync<bool?>(response);
+        Assert.False(envelope.IsError);
+        Assert.True(envelope.Result == true);
+        Assert.False(await IsSoftDeletedAsync("locations", "id", locationId));
+
+        HttpResponseMessage detailsResponse = await Client.GetAsync($"/locations/{locationId}");
+        ApiEnvelope<GetLocationResponse> detailsEnvelope =
+            await ReadEnvelopeAsync<GetLocationResponse>(detailsResponse);
+
+        Assert.Equal(HttpStatusCode.OK, detailsResponse.StatusCode);
+        Assert.NotNull(detailsEnvelope.Result);
+        Assert.Null(detailsEnvelope.Result.DeletedAt);
+
+        HttpResponseMessage listResponse = await Client.GetAsync("/locations?search=Restored%20Office");
+        ApiEnvelope<PagedResult<LocationListItemDto>> listEnvelope =
+            await ReadEnvelopeAsync<PagedResult<LocationListItemDto>>(listResponse);
+
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        Assert.NotNull(listEnvelope.Result);
+        Assert.Contains(listEnvelope.Result.Items, item => item.Id == locationId);
+    }
+
+    [Fact]
+    public async Task RestoreLocation_MissingId_ReturnsNotFound()
+    {
+        HttpResponseMessage response = await Client.PostAsync(
+            $"/locations/{Guid.NewGuid()}/restore",
+            content: null);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        ApiEnvelope<bool?> envelope = await ReadEnvelopeAsync<bool?>(response);
+        Assert.True(envelope.IsError);
+        Assert.NotNull(envelope.Errors);
+        Assert.Contains(envelope.Errors, error => error.Code == "record.not.found");
+    }
+
+    [Fact]
+    public async Task RestoreLocation_DuplicateName_ReturnsConflict()
+    {
+        string locationName = $"Restore Conflict {Guid.NewGuid():N}";
+        Guid deletedLocationId = await CreateLocationAsync(locationName, "Old address");
+        HttpResponseMessage deleteResponse =
+            await Client.DeleteAsync($"/locations/{deletedLocationId}");
+        Assert.Equal(HttpStatusCode.OK, deleteResponse.StatusCode);
+
+        await CreateLocationAsync(locationName, "New address");
+
+        HttpResponseMessage response = await Client.PostAsync(
+            $"/locations/{deletedLocationId}/restore",
+            content: null);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        ApiEnvelope<bool?> envelope = await ReadEnvelopeAsync<bool?>(response);
+        Assert.True(envelope.IsError);
+        Assert.NotNull(envelope.Errors);
+        Assert.Contains(envelope.Errors, error => error.Code == "record.already.exist");
+        Assert.True(await IsSoftDeletedAsync("locations", "id", deletedLocationId));
     }
 
     [Fact]
