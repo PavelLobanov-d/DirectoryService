@@ -174,6 +174,46 @@ public sealed class LocationsTests : IntegrationTestBase
         Assert.True(invalidEnvelope.IsError);
     }
 
+    [Fact]
+    public async Task ListLocations_FiltersByDepartmentIds()
+    {
+        Guid chiefId = await CreatePositionAsync("Director", "director");
+        Guid firstLocationId = await CreateLocationAsync("First Office", "First street 1");
+        Guid secondLocationId = await CreateLocationAsync("Second Office", "Second street 2");
+
+        Guid firstDepartmentId = await CreateDepartmentAsync(
+            "First Dept",
+            "firstdept",
+            chiefId,
+            locationsId: firstLocationId);
+        Guid secondDepartmentId = await CreateDepartmentAsync(
+            "Second Dept",
+            "seconddept",
+            chiefId,
+            locationsId: secondLocationId);
+
+        HttpResponseMessage firstResponse = await Client.GetAsync(
+            $"/locations?departmentIds={firstDepartmentId}");
+        ApiEnvelope<PagedResult<LocationListItemDto>> firstEnvelope =
+            await ReadEnvelopeAsync<PagedResult<LocationListItemDto>>(firstResponse);
+
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+        Assert.NotNull(firstEnvelope.Result);
+        Assert.Equal(1L, firstEnvelope.Result.TotalCount);
+        Assert.Single(firstEnvelope.Result.Items);
+        Assert.Equal(firstLocationId, firstEnvelope.Result.Items[0].Id);
+
+        HttpResponseMessage bothResponse = await Client.GetAsync(
+            $"/locations?departmentIds={firstDepartmentId}&departmentIds={secondDepartmentId}");
+        ApiEnvelope<PagedResult<LocationListItemDto>> bothEnvelope =
+            await ReadEnvelopeAsync<PagedResult<LocationListItemDto>>(bothResponse);
+
+        Assert.Equal(HttpStatusCode.OK, bothResponse.StatusCode);
+        Assert.NotNull(bothEnvelope.Result);
+        Assert.Equal(2L, bothEnvelope.Result.TotalCount);
+        Assert.Equal(2, bothEnvelope.Result.Items.Count);
+    }
+
     [Theory]
     [InlineData("/locations?page=0")]
     [InlineData("/locations?sortDir=sideways")]

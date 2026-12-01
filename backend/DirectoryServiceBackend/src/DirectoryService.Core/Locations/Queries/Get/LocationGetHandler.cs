@@ -38,6 +38,7 @@ public class LocationGetHandler : ICommandHandler<PagedResult<LocationListItemDt
             LEFT JOIN department_locations AS dl ON dl.location_id = l.id
             WHERE ((@isDeleted IS NULL AND l.deleted_at IS NULL) OR (l.deleted_at IS NOT NULL) = @isDeleted)
               AND (@searchPattern IS NULL OR l.name ILIKE @searchPattern ESCAPE '\' OR l.address ILIKE @searchPattern ESCAPE '\')
+              AND (cardinality(@departmentIds) = 0 OR dl.department_id = ANY(@departmentIds))
             GROUP BY l.id, l.name, l.address, l.created_at, l.deleted_at
             HAVING (@minDepartmentCount IS NULL OR count(dl.id) >= @minDepartmentCount)
         )
@@ -86,6 +87,7 @@ public class LocationGetHandler : ICommandHandler<PagedResult<LocationListItemDt
             return GeneralErrors.ValueIsInvalid(nameof(request.SortDir)).ToErrors();
 
         bool? isDeleted = request.IsDeleted;
+        Guid[] departmentIds = request.DepartmentIds ?? [];
 
         string? searchPattern = string.IsNullOrWhiteSpace(request.Search)
             ? null
@@ -122,11 +124,12 @@ public class LocationGetHandler : ICommandHandler<PagedResult<LocationListItemDt
 
         var parameters = new
         {
-            searchPattern,
+            searchPattern = searchPattern,
             minDepartmentCount = request.MinDepartmentCount,
-            pageSize,
-            offset,
-            isDeleted
+            pageSize = pageSize,
+            offset = offset,
+            isDeleted = isDeleted,
+            departmentIds = departmentIds
         };
 
         using IDbConnection connection = await _connectionFactory

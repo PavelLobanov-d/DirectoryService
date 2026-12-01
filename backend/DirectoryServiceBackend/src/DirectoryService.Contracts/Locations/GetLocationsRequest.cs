@@ -7,4 +7,5 @@ public record GetLocationsRequest(
     string? SortDir,
     int? Page,
     int? PageSize,
-    bool? IsDeleted);
+    bool? IsDeleted,
+    Guid[]? DepartmentIds);
