@@ -32,3 +32,28 @@ export type GetPositionMatrixResponse = {
   parentId: string | null;
   childsIds: string[];
 };
+
+export type PositionMatrixAncestorResponse = {
+  id: string;
+  name: string;
+  path: string;
+  depth: number;
+};
+
+export type PositionMatrixTreeSearchItemResponse = {
+  id: string;
+  name: string;
+  path: string;
+  depth: number;
+  hasChildren: boolean;
+  childrenCount: number;
+  ancestors: PositionMatrixAncestorResponse[];
+};
+
+export type GetPositionsMatrixRequest = {
+  search?: string | null;
+  sortBy?: string | null;
+  sortDir?: string | null;
+  page?: number | null;
+  pageSize?: number | null;
+};

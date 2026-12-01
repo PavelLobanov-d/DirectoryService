@@ -11,6 +11,8 @@ export type UpdateLocationDto = {
 export type GetLocationsRequest = {
   search?: string | null;
   minDepartmentCount?: number | null;
+  departmentIds?: string[] | null;
+  isDeleted?: boolean | null;
   sortBy?: string | null;
   sortDir?: string | null;
   page?: number | null;
@@ -22,6 +24,7 @@ export type LocationListItemDto = {
   name: string;
   address: string;
   createdAt: string;
+  deletedAt: string | null;
   departmentCount: number;
 };
 
@@ -36,5 +39,6 @@ export type GetLocationResponse = {
   id: string;
   name: string;
   address: string;
+  deletedAt: string | null;
   departmentIds: string[];
 };

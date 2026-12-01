@@ -18,7 +18,12 @@ export const LocationsApi = {
     let totalCount = 0;
 
     do {
-      const result = await LocationsApi.getLocations({ page, pageSize });
+      const result = await LocationsApi.getLocations({
+        sortBy: "name",
+        sortDir: "asc",
+        page,
+        pageSize,
+      });
       locations.push(...result.items);
       totalCount = result.totalCount;
       page += 1;
@@ -70,6 +75,18 @@ export const LocationsApi = {
     }
   },
 
+  restoreLocation: async (id: string): Promise<void> => {
+    const response = await apiClient.post<ApiEnvelope<boolean>>(
+      `/locations/${id}/restore`,
+    );
+
+    if (response.data.isError || response.data.result !== true) {
+      throw new Error(
+        response.data.errors?.[0]?.message ?? "Не удалось восстановить локацию",
+      );
+    }
+  },
+
   getLocations: async (
     params: GetLocationsRequest,
   ): Promise<PagedResult<LocationListItemDto>> => {
@@ -85,6 +102,12 @@ export const LocationsApi = {
         "minDepartmentCount",
         params.minDepartmentCount.toString(),
       );
+    }
+    params.departmentIds?.forEach((departmentId) => {
+      queryParams.append("departmentIds", departmentId);
+    });
+    if (params.isDeleted !== undefined && params.isDeleted !== null) {
+      queryParams.set("isDeleted", params.isDeleted.toString());
     }
     if (params.sortBy) {
       queryParams.set("sortBy", params.sortBy);
@@ -112,9 +135,13 @@ export const LocationsApi = {
     return response.data.result;
   },
 
-  getLocationById: async (id: string): Promise<GetLocationResponse> => {
+  getLocationById: async (
+    id: string,
+    isDeleted = false,
+  ): Promise<GetLocationResponse> => {
+    const query = isDeleted ? "?isDeleted=true" : "";
     const response = await apiClient.get<ApiEnvelope<GetLocationResponse>>(
-      `/locations/${id}`,
+      `/locations/${id}${query}`,
     );
 
     if (response.data.isError || response.data.result === null) {

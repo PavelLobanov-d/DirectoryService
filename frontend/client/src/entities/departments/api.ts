@@ -48,6 +48,18 @@ export const DepartmentsApi = {
     }
   },
 
+  deleteDepartment: async (departmentId: string): Promise<void> => {
+    const response = await apiClient.delete<ApiEnvelope<boolean>>(
+      `/departments/${departmentId}`,
+    );
+
+    if (response.data.isError || response.data.result !== true) {
+      throw new Error(
+        response.data.errors?.[0]?.message ?? "Не удалось удалить департамент",
+      );
+    }
+  },
+
   changeParent: async (
     departmentId: string,
     parent: ChangeDepartmentParentDto,
@@ -138,10 +150,13 @@ export const DepartmentsApi = {
     return getResult(response.data, "Не удалось загрузить департамент");
   },
 
-  getTree: async (): Promise<DepartmentTreeItemResponse[]> => {
+  getTree: async (
+    includeDeleted = false,
+  ): Promise<DepartmentTreeItemResponse[]> => {
+    const query = includeDeleted ? "?includeDeleted=true" : "";
     const response =
       await apiClient.get<ApiEnvelope<DepartmentTreeItemResponse[]>>(
-        "/departments/tree",
+        `/departments/tree${query}`,
       );
 
     return getResult(response.data, "Не удалось загрузить департаменты");
@@ -149,10 +164,12 @@ export const DepartmentsApi = {
 
   getChildren: async (
     departmentId: string,
+    includeDeleted = false,
   ): Promise<DepartmentTreeItemResponse[]> => {
+    const query = includeDeleted ? "?includeDeleted=true" : "";
     const response = await apiClient.get<
       ApiEnvelope<DepartmentTreeItemResponse[]>
-    >(`/departments/${departmentId}/children`);
+    >(`/departments/${departmentId}/children${query}`);
 
     return getResult(
       response.data,
@@ -175,8 +192,12 @@ export const DepartmentsApi = {
 
   searchTree: async (
     query: string,
+    includeDeleted = false,
   ): Promise<DepartmentTreeSearchItemResponse[]> => {
     const params = new URLSearchParams({ q: query });
+    if (includeDeleted) {
+      params.set("includeDeleted", "true");
+    }
     const response = await apiClient.get<
       ApiEnvelope<DepartmentTreeSearchItemResponse[]>
     >(`/departments/tree/search?${params.toString()}`);

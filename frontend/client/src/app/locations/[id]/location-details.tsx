@@ -3,11 +3,20 @@
 import Link from "next/link";
 import { use, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Building2, ChevronDown, Network } from "lucide-react";
+import {
+  ArrowLeft,
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  Network,
+} from "lucide-react";
 import { DepartmentsApi } from "@/entities/departments/api";
+import type { GetDepartmentResponse } from "@/entities/departments/types";
 import { LocationsApi } from "@/entities/locations/api";
 import DeleteLocationDialog from "@/features/locations-manage/delete-location-dialog";
 import EditLocationDialog from "@/features/locations-manage/edit-location-dialog";
+import RestoreLocationDialog from "@/features/locations-manage/restore-location-dialog";
+import EntityStatisticsDialog from "@/features/statistics/entity-statistics-dialog";
 import { Button } from "@/shared/components/ui/button";
 import {
   Card,
@@ -19,15 +28,20 @@ import {
 
 export default function LocationDetails({
   params,
+  isDeleted,
 }: {
   params: Promise<{ id: string }>;
+  isDeleted: boolean;
 }) {
   const { id } = use(params);
   const [isDepartmentsExpanded, setIsDepartmentsExpanded] = useState(false);
+  const [expandedDepartmentIds, setExpandedDepartmentIds] = useState<
+    Set<string>
+  >(new Set());
 
   const locationQuery = useQuery({
-    queryKey: ["locations", "details", id],
-    queryFn: () => LocationsApi.getLocationById(id),
+    queryKey: ["locations", "details", id, isDeleted],
+    queryFn: () => LocationsApi.getLocationById(id, isDeleted),
   });
   const location = locationQuery.data;
   const isLoading = locationQuery.isLoading;
@@ -49,6 +63,23 @@ export default function LocationDetails({
   const departments = departmentQueries.flatMap((query) =>
     query.data ? [query.data] : [],
   );
+  const departmentsByParentId = useMemo(() => {
+    const departmentIds = new Set(departments.map((department) => department.id));
+
+    return departments.reduce<Record<string, GetDepartmentResponse[]>>(
+      (result, department) => {
+        const parentId =
+          department.parentId && departmentIds.has(department.parentId)
+            ? department.parentId
+            : "";
+        const siblings = result[parentId] ?? [];
+        siblings.push(department);
+        result[parentId] = siblings;
+        return result;
+      },
+      {},
+    );
+  }, [departments]);
   const isDepartmentsLoading = departmentQueries.some(
     (query) => query.isLoading,
   );
@@ -61,6 +92,75 @@ export default function LocationDetails({
       return;
     }
     setIsDepartmentsExpanded((current) => !current);
+  };
+
+  const toggleDepartment = (departmentId: string) => {
+    setExpandedDepartmentIds((current) => {
+      const next = new Set(current);
+      if (next.has(departmentId)) {
+        next.delete(departmentId);
+      } else {
+        next.add(departmentId);
+      }
+      return next;
+    });
+  };
+
+  const renderDepartmentTree = (
+    department: GetDepartmentResponse,
+    level: number,
+  ): React.ReactNode => {
+    const children = departmentsByParentId[department.id] ?? [];
+    const isExpanded = expandedDepartmentIds.has(department.id);
+
+    return (
+      <li key={department.id}>
+        <div
+          className="flex items-center gap-2 border-b py-2 last:border-b-0"
+          style={{ paddingLeft: `${level * 24}px` }}
+        >
+          <button
+            type="button"
+            disabled={children.length === 0}
+            aria-expanded={children.length > 0 ? isExpanded : undefined}
+            aria-label={`${isExpanded ? "Свернуть" : "Раскрыть"} ${department.name}`}
+            onClick={() => toggleDepartment(department.id)}
+            className="rounded p-1 text-muted-foreground hover:bg-accent disabled:invisible"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={`size-4 transition-transform ${
+                isExpanded ? "rotate-90" : ""
+              }`}
+            />
+          </button>
+          <Link
+            href={`/departments/${department.id}`}
+            aria-label={`Открыть департамент ${department.name}`}
+            className="min-w-0 flex-1"
+          >
+            <span className="block truncate text-sm text-primary hover:underline">
+              {department.name}
+            </span>
+            <span className="block truncate text-xs text-muted-foreground">
+              {department.path}
+            </span>
+          </Link>
+          {children.length > 0 && (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              Подразделений: {children.length}
+            </span>
+          )}
+        </div>
+        {children.length > 0 && isExpanded && (
+          <ul className="space-y-1">
+            {children.map((child) =>
+              renderDepartmentTree(child, level + 1),
+            )}
+          </ul>
+        )}
+      </li>
+    );
   };
 
   return (
@@ -87,17 +187,35 @@ export default function LocationDetails({
               </h1>
             </div>
             <div className="flex flex-wrap gap-2">
-              <EditLocationDialog location={location} />
-              <DeleteLocationDialog
-                locationId={location.id}
-                locationName={location.name}
+              <EntityStatisticsDialog
+                entityId={location.id}
+                entityName={location.name}
+                entityType="office"
               />
+              {!location.deletedAt && <EditLocationDialog location={location} />}
+              {location.deletedAt ? (
+                <RestoreLocationDialog
+                  locationId={location.id}
+                  locationName={location.name}
+                />
+              ) : (
+                <DeleteLocationDialog
+                  locationId={location.id}
+                  locationName={location.name}
+                />
+              )}
             </div>
           </header>
 
           <Card>
             <CardHeader>
-              <span className="mb-3 flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <span
+                className={`mb-3 flex size-12 items-center justify-center rounded-xl ${
+                  location.deletedAt
+                    ? "bg-muted/50 text-muted-foreground/60"
+                    : "bg-primary/10 text-primary"
+                }`}
+              >
                 <Building2 aria-hidden="true" className="size-6" />
               </span>
               <CardTitle>Информация об офисе</CardTitle>
@@ -148,35 +266,10 @@ export default function LocationDetails({
                   ) : (
                     <>
                       {departments.length > 0 ? (
-                        <ul className="overflow-hidden rounded-xl border bg-card">
-                          {departments.map((department) => (
-                            <li
-                              key={department.id}
-                              className="flex items-center gap-2 border-b py-2 last:border-b-0"
-                            >
-                              <span
-                                aria-hidden="true"
-                                className="size-6 shrink-0"
-                              />
-                              <Link
-                                href={`/departments/${department.id}`}
-                                aria-label={`Открыть департамент ${department.name}`}
-                                className="min-w-0 flex-1"
-                              >
-                                <span className="block truncate text-sm text-primary hover:underline">
-                                  {department.name}
-                                </span>
-                                <span className="block truncate text-xs text-muted-foreground">
-                                  {department.path}
-                                </span>
-                              </Link>
-                              {!!department.childsIds?.length && (
-                                <span className="shrink-0 text-xs text-muted-foreground">
-                                  Подразделений: {department.childsIds.length}
-                                </span>
-                              )}
-                            </li>
-                          ))}
+                        <ul className="space-y-1 overflow-hidden rounded-xl border bg-card">
+                          {(departmentsByParentId[""] ?? []).map(
+                            (department) => renderDepartmentTree(department, 0),
+                          )}
                         </ul>
                       ) : (
                         <p className="text-sm text-muted-foreground">

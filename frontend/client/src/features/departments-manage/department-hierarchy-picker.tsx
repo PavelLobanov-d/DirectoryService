@@ -25,15 +25,15 @@ export default function DepartmentHierarchyPicker({
 }: DepartmentHierarchyPickerProps) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const treeQuery = useQuery({
-    queryKey: ["departments", "tree"],
-    queryFn: DepartmentsApi.getTree,
+    queryKey: ["departments", "tree", false],
+    queryFn: () => DepartmentsApi.getTree(false),
   });
 
   const expandedDepartmentIds = Array.from(expandedIds);
   const childrenQueries = useQueries({
     queries: expandedDepartmentIds.map((departmentId) => ({
-      queryKey: ["departments", "children", departmentId],
-      queryFn: () => DepartmentsApi.getChildren(departmentId),
+      queryKey: ["departments", "children", departmentId, false],
+      queryFn: () => DepartmentsApi.getChildren(departmentId, false),
     })),
   });
   const childrenById = new Map(

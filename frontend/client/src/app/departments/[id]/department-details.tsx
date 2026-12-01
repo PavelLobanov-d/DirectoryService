@@ -39,6 +39,8 @@ import ChangeDepartmentParentDialog from "@/features/departments-manage/change-d
 import ChangeDepartmentLocationsDialog from "@/features/departments-manage/change-department-locations-dialog";
 import ChangeDepartmentChiefDialog from "@/features/departments-manage/change-department-chief-dialog";
 import ChangeDepartmentPositionsDialog from "@/features/departments-manage/change-department-positions-dialog";
+import DeleteDepartmentDialog from "@/features/departments-manage/delete-department-dialog";
+import EntityStatisticsDialog from "@/features/statistics/entity-statistics-dialog";
 import {
   Card,
   CardAction,
@@ -75,8 +77,8 @@ export default function DepartmentDetails({
     queryFn: () => DepartmentsApi.getById(id),
   });
   const childrenQuery = useQuery({
-    queryKey: ["departments", "children", id],
-    queryFn: () => DepartmentsApi.getChildren(id),
+    queryKey: ["departments", "children", id, false],
+    queryFn: () => DepartmentsApi.getChildren(id, false),
   });
   const ancestorsQuery = useQuery({
     queryKey: ["departments", "ancestors", id],
@@ -276,8 +278,8 @@ export default function DepartmentDetails({
   );
   const departmentChildQueries = useQueries({
     queries: expandedDepartmentIdsList.map((departmentId) => ({
-      queryKey: ["departments", "children", departmentId],
-      queryFn: () => DepartmentsApi.getChildren(departmentId),
+      queryKey: ["departments", "children", departmentId, false],
+      queryFn: () => DepartmentsApi.getChildren(departmentId, false),
     })),
   });
   const childrenById = useMemo(
@@ -572,7 +574,12 @@ export default function DepartmentDetails({
                   </CardDescription>
                 </div>
               </div>
-              <CardAction className="row-span-1 self-center">
+              <CardAction className="row-span-1 flex flex-wrap items-center justify-end gap-2 self-center">
+                <EntityStatisticsDialog
+                  entityId={department.id}
+                  entityName={department.name}
+                  entityType="department"
+                />
                 <Button
                   type="button"
                   variant={isEditMode ? "secondary" : "outline"}
@@ -586,6 +593,10 @@ export default function DepartmentDetails({
                   )}
                   {isEditMode ? "Завершить редактирование" : "Изменить"}
                 </Button>
+                <DeleteDepartmentDialog
+                  departmentId={department.id}
+                  departmentName={department.name}
+                />
               </CardAction>
             </CardHeader>
             <CardContent className="space-y-6">

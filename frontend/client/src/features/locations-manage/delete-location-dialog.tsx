@@ -63,7 +63,7 @@ export default function DeleteLocationDialog({
             </AlertDialog.Title>
             <AlertDialog.Description className="text-sm text-muted-foreground">
               Локация «{locationName}» будет удалена. Связи с департаментами
-              также будут удалены. Это действие нельзя отменить.
+              будут удалены и не восстановятся при восстановлении офиса.
             </AlertDialog.Description>
           </div>
 

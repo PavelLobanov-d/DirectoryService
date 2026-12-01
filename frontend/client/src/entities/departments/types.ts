@@ -46,6 +46,8 @@ export type DepartmentTreeItemResponse = {
   depth: number;
   hasChildren: boolean;
   childrenCount: number;
+  deletedAt: string | null;
+  updatedAt: string | null;
 };
 
 export type DepartmentAncestorResponse = {
@@ -63,4 +65,6 @@ export type DepartmentTreeSearchItemResponse = {
   hasChildren: boolean;
   childrenCount: number;
   ancestors: DepartmentAncestorResponse[];
+  deletedAt: string | null;
+  updatedAt: string | null;
 };

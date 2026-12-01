@@ -1,13 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Building2, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { Building2, Search } from "lucide-react";
 import { LocationsApi } from "@/entities/locations/api";
-import type {
-  GetLocationsRequest,
-} from "@/entities/locations/types";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import {
@@ -17,44 +15,143 @@ import {
   CardTitle,
 } from "@/shared/components/ui/card";
 import CreateLocationDialog from "@/features/locations-manage/create-location-dialog";
+import DepartmentFilterTree from "@/features/locations-manage/department-filter-tree";
 
 const PAGE_SIZE = 12;
 
 export default function LocationsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          role="status"
+          className="mx-auto max-w-6xl py-10 text-sm text-muted-foreground"
+        >
+          Загружаем офисы…
+        </div>
+      }
+    >
+      <LocationsPageContent />
+    </Suspense>
+  );
+}
+
+function LocationsPageContent() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const selectedDepartmentIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          searchParams
+            .getAll("departmentIds")
+            .flatMap((value) => value.split(","))
+            .map((id) => id.trim())
+            .filter(Boolean),
+        ),
+      ),
+    [searchParams],
+  );
+  const showDeleted = searchParams.get("isDeleted") === "true";
+
+  const updateDepartmentSelection = (departmentIds: string[]) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (departmentIds.length > 0) {
+      params.set("departmentIds", [...new Set(departmentIds)].join(","));
+    } else {
+      params.delete("departmentIds");
+    }
+
+    updateUrl(params);
+  };
+
+  const updateShowDeleted = (isChecked: boolean) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (isChecked) {
+      params.set("isDeleted", "true");
+    } else {
+      params.delete("isDeleted");
+    }
+
+    updateUrl(params);
+  };
+
+  const updateUrl = (params: URLSearchParams) => {
+    const queryString = params.toString();
+    router.replace(queryString ? `${pathname}?${queryString}` : pathname, {
+      scroll: false,
+    });
+  };
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
       setDebouncedSearch(search.trim());
-    }, 250);
+    }, 500);
 
     return () => window.clearTimeout(timeoutId);
   }, [search]);
 
-  const params: GetLocationsRequest = {
-    search: debouncedSearch || null,
-    sortBy: "name",
-    sortDir: "asc",
-    page,
-    pageSize: PAGE_SIZE,
-  };
-
-  const locationsQuery = useQuery({
-    queryKey: ["locations", "list", params],
-    queryFn: () => LocationsApi.getLocations(params),
+  const departmentIdsForQuery = [...selectedDepartmentIds].sort();
+  const locationsQuery = useInfiniteQuery({
+    queryKey: [
+      "locations",
+      "list",
+      debouncedSearch,
+      departmentIdsForQuery,
+      showDeleted,
+    ],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      LocationsApi.getLocations({
+        search: debouncedSearch || null,
+        departmentIds: departmentIdsForQuery,
+        isDeleted: showDeleted ? true : null,
+        sortBy: "name",
+        sortDir: "asc",
+        page: pageParam,
+        pageSize: PAGE_SIZE,
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.page * lastPage.pageSize < lastPage.totalCount
+        ? lastPage.page + 1
+        : undefined,
   });
+  const {
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  } = locationsQuery;
 
-  const locations = locationsQuery.data?.items ?? [];
-  const totalCount = locationsQuery.data?.totalCount ?? 0;
+  const locations =
+    locationsQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  const totalCount = locationsQuery.data?.pages[0]?.totalCount ?? 0;
   const isLoading = locationsQuery.isLoading;
   const error =
-    locationsQuery.error instanceof Error
-      ? locationsQuery.error.message
-      : null;
+    locationsQuery.error instanceof Error ? locationsQuery.error.message : null;
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  useEffect(() => {
+    const target = loadMoreRef.current;
+    if (!target || !hasNextPage || isFetchingNextPage || isFetchNextPageError) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          void fetchNextPage({ cancelRefetch: false });
+        }
+      },
+      { rootMargin: "200px" },
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError]);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -68,33 +165,49 @@ export default function LocationsPage() {
         </p>
       </header>
 
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full sm:max-w-sm">
-          <Search
-            aria-hidden="true"
-            className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
-            placeholder="Поиск по названию или адресу"
-            className="pl-9"
-          />
+      <div className="mb-5 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,0.8fr)]">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="w-full space-y-2 sm:max-w-sm">
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Поиск по названию или адресу"
+                className="pl-9"
+              />
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={showDeleted}
+                onChange={(event) => updateShowDeleted(event.target.checked)}
+                className="accent-primary"
+              />
+              Показать удалённые
+            </label>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm text-muted-foreground">
+              Найдено: {totalCount}
+            </span>
+            <CreateLocationDialog />
+          </div>
         </div>
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-muted-foreground">
-            Найдено: {totalCount}
-          </span>
-          <CreateLocationDialog />
-        </div>
+        <DepartmentFilterTree
+          selectedDepartmentIds={selectedDepartmentIds}
+          onSelectionChange={updateDepartmentSelection}
+        />
       </div>
 
-      {error ? (
+      {locationsQuery.isError && !locationsQuery.data ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-6 py-10 text-center">
-          <p className="font-medium text-destructive">{error}</p>
+          <p className="font-medium text-destructive">
+            {error ?? "Не удалось загрузить офисы."}
+          </p>
           <p className="mt-2 text-sm text-muted-foreground">
             Проверьте, что backend запущен на localhost:5155.
           </p>
@@ -123,12 +236,22 @@ export default function LocationsPage() {
           {locations.map((location) => (
             <Link
               key={location.id}
-              href={`/locations/${location.id}`}
+              href={
+                location.deletedAt
+                  ? `/locations/${location.id}?isDeleted=true`
+                  : `/locations/${location.id}`
+              }
               className="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
             >
               <Card className="h-full transition-colors hover:bg-accent/40">
                 <CardHeader>
-                  <span className="mb-2 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <span
+                    className={`mb-2 flex size-10 items-center justify-center rounded-lg ${
+                      location.deletedAt
+                        ? "bg-muted/50 text-muted-foreground/60"
+                        : "bg-primary/10 text-primary"
+                    }`}
+                  >
                     <Building2 aria-hidden="true" className="size-5" />
                   </span>
                   <CardTitle>{location.name}</CardTitle>
@@ -145,29 +268,24 @@ export default function LocationsPage() {
         </div>
       )}
 
-      {!error && totalCount > 0 && (
-        <div className="mt-6 flex items-center justify-between">
-          <Button
-            variant="outline"
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
-            disabled={page === 1 || isLoading}
-          >
-            <ChevronLeft aria-hidden="true" />
-            Назад
-          </Button>
-          <span className="text-sm text-muted-foreground">
-            Страница {page} из {totalPages}
-          </span>
-          <Button
-            variant="outline"
-            onClick={() =>
-              setPage((current) => Math.min(totalPages, current + 1))
-            }
-            disabled={page >= totalPages || isLoading}
-          >
-            Далее
-            <ChevronRight aria-hidden="true" />
-          </Button>
+      {hasNextPage && (
+        <div className="mt-6 flex min-h-8 flex-col items-center justify-center">
+          <div ref={loadMoreRef} aria-hidden="true" className="h-px" />
+          {isFetchingNextPage && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Загружаем офисы…
+            </p>
+          )}
+          {isFetchNextPageError && (
+            <div className="flex flex-col items-center gap-2">
+              <p role="alert" className="text-sm text-destructive">
+                {error ?? "Не удалось загрузить следующие офисы."}
+              </p>
+              <Button variant="outline" onClick={() => void fetchNextPage()}>
+                Повторить загрузку
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>

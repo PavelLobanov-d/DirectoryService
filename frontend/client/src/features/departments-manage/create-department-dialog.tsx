@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { GitBranch, Plus, X } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
 import { DepartmentsApi } from "@/entities/departments/api";
 import type {
   CreateDepartmentDto,
@@ -20,6 +21,38 @@ type SelectedParent = {
   id: string;
   label: string;
 };
+
+const createDepartmentSchema = (hasAvailablePositions: boolean) =>
+  z.object({
+    name: z
+      .string()
+      .trim()
+      .min(1, "Введите название департамента.")
+      .min(3, "Название департамента должно содержать не менее 3 символов.")
+      .max(150, "Название департамента не должно превышать 150 символов."),
+    slug: z
+      .string()
+      .trim()
+      .min(1, "Введите slug департамента.")
+      .regex(
+        /^[a-z0-9]{1,150}$/,
+        "Slug должен содержать только строчные латинские буквы и цифры.",
+      ),
+    parentDepartment: z
+      .boolean()
+      .refine(
+        (hasSearch) => !hasSearch,
+        "Выберите департамент из результатов поиска или очистите поле.",
+      ),
+    chiefPositionMatrixId: z
+      .string()
+      .min(
+        1,
+        hasAvailablePositions
+          ? "Выберите должность руководителя."
+          : "Для выбранного родителя нет доступных должностей руководителя.",
+      ),
+  });
 
 export default function CreateDepartmentDialog() {
   const queryClient = useQueryClient();
@@ -119,47 +152,39 @@ export default function CreateDepartmentDialog() {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    const trimmedName = name.trim();
-    const trimmedSlug = slug.trim();
-    const nextFieldErrors: typeof fieldErrors = {};
+    const validation = createDepartmentSchema(
+      availablePositions.length > 0,
+    ).safeParse({
+      name,
+      slug,
+      parentDepartment: Boolean(normalizedParentSearch),
+      chiefPositionMatrixId,
+    });
 
-    if (!trimmedName) {
-      nextFieldErrors.name = "Введите название департамента.";
-    } else if (trimmedName.length < 3) {
-      nextFieldErrors.name =
-        "Название департамента должно содержать не менее 3 символов.";
-    } else if (trimmedName.length > 150) {
-      nextFieldErrors.name =
-        "Название департамента не должно превышать 150 символов.";
-    }
-
-    if (!trimmedSlug) {
-      nextFieldErrors.slug = "Введите slug департамента.";
-    } else if (!/^[a-z0-9]{1,150}$/.test(trimmedSlug)) {
-      nextFieldErrors.slug =
-        "Slug должен содержать только строчные латинские буквы и цифры.";
-    }
-
-    if (normalizedParentSearch) {
-      nextFieldErrors.parentDepartment =
-        "Выберите департамент из результатов поиска или очистите поле.";
-    }
-
-    if (!chiefPositionMatrixId) {
-      nextFieldErrors.chiefPositionMatrixId =
-        availablePositions.length > 0
-          ? "Выберите должность руководителя."
-          : "Для выбранного родителя нет доступных должностей руководителя.";
-    }
-
-    setFieldErrors(nextFieldErrors);
-    if (Object.keys(nextFieldErrors).length > 0) {
+    if (!validation.success) {
+      const nextFieldErrors = validation.error.issues.reduce<
+        typeof fieldErrors
+      >((errors, issue) => {
+        const field = issue.path[0];
+        if (
+          (field === "name" ||
+            field === "slug" ||
+            field === "parentDepartment" ||
+            field === "chiefPositionMatrixId") &&
+          !errors[field]
+        ) {
+          errors[field] = issue.message;
+        }
+        return errors;
+      }, {});
+      setFieldErrors(nextFieldErrors);
       return;
     }
 
+    setFieldErrors({});
     createDepartment.mutate({
-      name: trimmedName,
-      slug: trimmedSlug,
+      name: validation.data.name,
+      slug: validation.data.slug,
       parentDepartmentId: selectedParent?.id ?? null,
       chiefPositionMatrixId,
       locationsId,

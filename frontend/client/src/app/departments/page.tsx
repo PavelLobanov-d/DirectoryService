@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { Building2, ChevronRight, Network, Search } from "lucide-react";
+import {
+  Building2,
+  ChevronRight,
+  Network,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { DepartmentsApi } from "@/entities/departments/api";
 import type { DepartmentTreeItemResponse } from "@/entities/departments/types";
 import { Input } from "@/shared/components/ui/input";
@@ -17,20 +23,20 @@ export default function DepartmentsPage() {
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
       setDebouncedQuery(query.trim());
-    }, 250);
+    }, 500);
 
     return () => window.clearTimeout(timeoutId);
   }, [query]);
 
   const treeQuery = useQuery({
-    queryKey: ["departments", "tree"],
-    queryFn: DepartmentsApi.getTree,
+    queryKey: ["departments", "tree", true],
+    queryFn: () => DepartmentsApi.getTree(true),
     enabled: debouncedQuery.length === 0,
   });
 
   const searchQuery = useQuery({
-    queryKey: ["departments", "search", debouncedQuery],
-    queryFn: () => DepartmentsApi.searchTree(debouncedQuery),
+    queryKey: ["departments", "search", debouncedQuery, true],
+    queryFn: () => DepartmentsApi.searchTree(debouncedQuery, true),
     enabled: debouncedQuery.length >= 2,
   });
 
@@ -41,8 +47,8 @@ export default function DepartmentsPage() {
 
   const childrenQueries = useQueries({
     queries: expandedDepartmentIds.map((departmentId) => ({
-      queryKey: ["departments", "children", departmentId],
-      queryFn: () => DepartmentsApi.getChildren(departmentId),
+      queryKey: ["departments", "children", departmentId, true],
+      queryFn: () => DepartmentsApi.getChildren(departmentId, true),
     })),
   });
 
@@ -72,7 +78,7 @@ export default function DepartmentsPage() {
 
   const departments = treeQuery.data ?? [];
   const searchResults =
-    debouncedQuery.length >= 2 ? searchQuery.data ?? null : null;
+    debouncedQuery.length >= 2 ? (searchQuery.data ?? null) : null;
   const isLoading =
     debouncedQuery.length === 1
       ? false
@@ -137,8 +143,19 @@ export default function DepartmentsPage() {
             href={`/departments/${department.id}`}
             className="min-w-0 flex-1"
           >
-            <span className="block truncate text-sm text-primary hover:underline">
-              {department.name}
+            <span className="flex items-center gap-1">
+              <span className="block min-w-0 truncate text-sm text-primary hover:underline">
+                {department.name}
+              </span>
+              {department.deletedAt && (
+                <>
+                  <Trash2
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground/60"
+                  />
+                  <span className="sr-only">Удалённый департамент</span>
+                </>
+              )}
             </span>
             <span className="block truncate text-xs text-muted-foreground">
               {department.path}
@@ -238,9 +255,20 @@ export default function DepartmentsPage() {
                   <div className="min-w-0 flex-1">
                     <Link
                       href={`/departments/${department.id}`}
-                      className="block truncate text-sm text-primary hover:underline"
+                      className="flex min-w-0 items-center gap-1 truncate text-sm text-primary hover:underline"
                     >
-                      {department.name}
+                      <span className="truncate">{department.name}</span>
+                      {department.deletedAt && (
+                        <>
+                          <Trash2
+                            aria-hidden="true"
+                            className="size-4 shrink-0 text-muted-foreground/60"
+                          />
+                          <span className="sr-only">
+                            Удалённый департамент
+                          </span>
+                        </>
+                      )}
                     </Link>
                     <p className="truncate text-xs text-muted-foreground">
                       {department.ancestors

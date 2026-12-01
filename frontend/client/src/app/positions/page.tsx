@@ -1,36 +1,55 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { BriefcaseBusiness, ChevronRight, Search } from "lucide-react";
 import { PositionsApi } from "@/entities/positions/api";
 import type { GetPositionMatrixResponse } from "@/entities/positions/types";
+import CreatePositionDialog from "@/features/positions-manage/create-position-dialog";
 import { Input } from "@/shared/components/ui/input";
 
 export default function PositionsPage() {
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setDebouncedQuery(query.trim());
+    }, 500);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [query]);
 
   const positionsQuery = useQuery({
     queryKey: ["positions", "all"],
-    queryFn: PositionsApi.getAll,
+    queryFn: PositionsApi.getAllPagged,
+    enabled: debouncedQuery.length === 0,
+  });
+  const searchQuery = useQuery({
+    queryKey: ["positions", "search", debouncedQuery],
+    queryFn: () => PositionsApi.searchTree(debouncedQuery),
+    enabled: debouncedQuery.length >= 2,
   });
   const positions = positionsQuery.data ?? [];
-  const isLoading = positionsQuery.isLoading;
+  const searchResults =
+    debouncedQuery.length >= 2 ? (searchQuery.data ?? []) : null;
+  const isLoading =
+    debouncedQuery.length === 1
+      ? false
+      : debouncedQuery.length >= 2
+        ? searchQuery.isLoading
+        : positionsQuery.isLoading;
   const error =
-    positionsQuery.error instanceof Error
-      ? positionsQuery.error.message
-      : null;
+    debouncedQuery.length >= 2
+      ? searchQuery.error instanceof Error
+        ? searchQuery.error.message
+        : null
+      : debouncedQuery.length === 0 && positionsQuery.error instanceof Error
+        ? positionsQuery.error.message
+        : null;
 
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  const filteredPositions = normalizedQuery
-    ? positions.filter(
-        (position) =>
-          position.name.toLocaleLowerCase().includes(normalizedQuery) ||
-          position.path.toLocaleLowerCase().includes(normalizedQuery),
-      )
-    : [];
   const rootPositions = positions.filter((position) => !position.parentId);
 
   const expandedIdsList = useMemo(() => Array.from(expandedIds), [expandedIds]);
@@ -57,9 +76,7 @@ export default function PositionsPage() {
   const loadingChildren = useMemo(
     () =>
       new Set(
-        expandedIdsList.filter(
-          (_, index) => childrenQueries[index]?.isLoading,
-        ),
+        expandedIdsList.filter((_, index) => childrenQueries[index]?.isLoading),
       ),
     [childrenQueries, expandedIdsList],
   );
@@ -110,10 +127,7 @@ export default function PositionsPage() {
               }`}
             />
           </button>
-          <Link
-            href={`/positions/${position.id}`}
-            className="min-w-0 flex-1"
-          >
+          <Link href={`/positions/${position.id}`} className="min-w-0 flex-1">
             <span className="block truncate text-sm text-primary hover:underline">
               {position.name}
             </span>
@@ -148,17 +162,20 @@ export default function PositionsPage() {
         </p>
       </header>
 
-      <div className="relative mb-5 w-full sm:max-w-sm">
-        <Search
-          aria-hidden="true"
-          className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Поиск по названию или пути"
-          className="pl-9"
-        />
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative w-full sm:max-w-sm">
+          <Search
+            aria-hidden="true"
+            className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Поиск по названию"
+            className="pl-9"
+          />
+        </div>
+        <CreatePositionDialog />
       </div>
 
       {(error || childrenError) && (
@@ -176,11 +193,15 @@ export default function PositionsPage() {
       >
         <div className="flex items-center justify-between border-b px-5 py-4">
           <h2 className="font-semibold">
-            {normalizedQuery ? "Результаты поиска" : "Иерархия"}
+            {debouncedQuery ? "Результаты поиска" : "Иерархия"}
           </h2>
           <span className="text-sm text-muted-foreground">
-            {normalizedQuery
-              ? `${filteredPositions.length} найдено`
+            {debouncedQuery
+              ? debouncedQuery.length === 1
+                ? "Минимум 2 символа"
+                : isLoading
+                  ? "Поиск…"
+                  : `${searchResults?.length ?? 0} найдено`
               : `${rootPositions.length} корневых`}
           </span>
         </div>
@@ -194,10 +215,14 @@ export default function PositionsPage() {
               />
             ))}
           </div>
-        ) : normalizedQuery ? (
-          filteredPositions.length > 0 ? (
+        ) : debouncedQuery.length === 1 ? (
+          <p className="px-5 py-12 text-center text-sm text-muted-foreground">
+            Введите не менее двух символов для поиска.
+          </p>
+        ) : searchResults !== null ? (
+          searchResults.length > 0 ? (
             <div>
-              {filteredPositions.map((position) => (
+              {searchResults.map((position) => (
                 <div
                   key={position.id}
                   className="flex items-center gap-2 border-b py-2 last:border-b-0"
@@ -211,12 +236,15 @@ export default function PositionsPage() {
                       {position.name}
                     </Link>
                     <p className="truncate text-xs text-muted-foreground">
-                      {position.path}
+                      {position.ancestors
+                        .map((ancestor) => ancestor.name)
+                        .concat(position.name)
+                        .join(" / ")}
                     </p>
                   </div>
-                  {position.childsIds.length > 0 && (
+                  {position.hasChildren && (
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      Подчинённых: {position.childsIds.length}
+                      Подчинённых: {position.childrenCount}
                     </span>
                   )}
                 </div>
@@ -228,7 +256,9 @@ export default function PositionsPage() {
             </p>
           )
         ) : rootPositions.length > 0 ? (
-          <div>{rootPositions.map((position) => renderPosition(position, 0))}</div>
+          <div>
+            {rootPositions.map((position) => renderPosition(position, 0))}
+          </div>
         ) : (
           <div className="flex min-h-56 flex-col items-center justify-center px-5 text-center">
             <BriefcaseBusiness
