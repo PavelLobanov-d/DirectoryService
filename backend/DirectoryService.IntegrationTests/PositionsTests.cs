@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using DirectoryService.Contracts;
 using DirectoryService.Contracts.PositionsMatrix;
 using DirectoryService.IntegrationTests.Infrastructure;
 using Xunit;
@@ -75,12 +76,12 @@ public sealed class PositionsTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.NotFound, getResponse.StatusCode);
 
         HttpResponseMessage listResponse = await Client.GetAsync("/positions");
-        ApiEnvelope<List<GetPositionMatrixResponse>> listEnvelope =
-            await ReadEnvelopeAsync<List<GetPositionMatrixResponse>>(listResponse);
+        ApiEnvelope<PagedResult<GetPositionMatrixResponse>> listEnvelope =
+            await ReadEnvelopeAsync<PagedResult<GetPositionMatrixResponse>>(listResponse);
 
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
         Assert.NotNull(listEnvelope.Result);
-        Assert.DoesNotContain(listEnvelope.Result, position => position.Id == childId);
+        Assert.DoesNotContain(listEnvelope.Result.Items, position => position.Id == childId);
     }
 
     [Fact]
@@ -129,5 +130,121 @@ public sealed class PositionsTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.NotNull(envelope.Result);
         Assert.Empty(envelope.Result);
+    }
+
+    [Fact]
+    public async Task GetChildren_ReturnsDirectChildrenOrderedByNameWithGrandchildIds()
+    {
+        Guid rootId = await CreatePositionAsync("Director", "director");
+        Guid analystId = await CreatePositionAsync("Analyst", "analyst", rootId);
+        Guid managerId = await CreatePositionAsync("Manager", "manager", rootId);
+        Guid engineerId = await CreatePositionAsync("Engineer", "engineer", managerId);
+
+        HttpResponseMessage response = await Client.GetAsync($"/positions/{rootId}/children");
+        ApiEnvelope<List<GetPositionMatrixResponse>> envelope =
+            await ReadEnvelopeAsync<List<GetPositionMatrixResponse>>(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(envelope.Result);
+        Assert.Equal(2, envelope.Result.Count);
+        Assert.Equal(analystId, envelope.Result[0].Id);
+        Assert.Equal(managerId, envelope.Result[1].Id);
+        Assert.Equal(rootId, envelope.Result[0].ParentId);
+        Assert.Equal(rootId, envelope.Result[1].ParentId);
+        Assert.Empty(envelope.Result[0].ChildsIds);
+        Assert.Equal(new[] { engineerId }, envelope.Result[1].ChildsIds);
+
+        HttpResponseMessage missingResponse =
+            await Client.GetAsync($"/positions/{Guid.NewGuid()}/children");
+        Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetChildren_ExcludesSoftDeletedChildren()
+    {
+        Guid rootId = await CreatePositionAsync("Director", "director");
+        Guid childId = await CreatePositionAsync("Manager", "manager", rootId);
+
+        HttpResponseMessage deleteResponse = await Client.DeleteAsync($"/positions/{childId}");
+        Assert.Equal(HttpStatusCode.OK, deleteResponse.StatusCode);
+
+        HttpResponseMessage response = await Client.GetAsync($"/positions/{rootId}/children");
+        ApiEnvelope<List<GetPositionMatrixResponse>> envelope =
+            await ReadEnvelopeAsync<List<GetPositionMatrixResponse>>(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(envelope.Result);
+        Assert.Empty(envelope.Result);
+    }
+
+    [Fact]
+    public async Task ListPositions_FiltersSortsPaginatesAndIncludesDeleted()
+    {
+        Guid alphaId = await CreatePositionAsync("Alpha Role", "alpharole");
+        Guid betaId = await CreatePositionAsync("Beta Role", "betarole");
+        Guid gammaId = await CreatePositionAsync("Gamma Role", "gammarole");
+
+        HttpResponseMessage deleteResponse = await Client.DeleteAsync($"/positions/{betaId}");
+        Assert.Equal(HttpStatusCode.OK, deleteResponse.StatusCode);
+
+        HttpResponseMessage firstPageResponse = await Client.GetAsync(
+            "/positions?sortBy=name&sortDir=desc&pageSize=1");
+        ApiEnvelope<PagedResult<GetPositionMatrixResponse>> firstPageEnvelope =
+            await ReadEnvelopeAsync<PagedResult<GetPositionMatrixResponse>>(firstPageResponse);
+
+        Assert.Equal(HttpStatusCode.OK, firstPageResponse.StatusCode);
+        Assert.NotNull(firstPageEnvelope.Result);
+        Assert.Equal(2L, firstPageEnvelope.Result.TotalCount);
+        Assert.Single(firstPageEnvelope.Result.Items);
+        Assert.Equal(gammaId, firstPageEnvelope.Result.Items[0].Id);
+
+        HttpResponseMessage secondPageResponse = await Client.GetAsync(
+            "/positions?sortBy=name&sortDir=asc&page=2&pageSize=1");
+        ApiEnvelope<PagedResult<GetPositionMatrixResponse>> secondPageEnvelope =
+            await ReadEnvelopeAsync<PagedResult<GetPositionMatrixResponse>>(secondPageResponse);
+
+        Assert.Equal(HttpStatusCode.OK, secondPageResponse.StatusCode);
+        Assert.NotNull(secondPageEnvelope.Result);
+        Assert.Equal(2L, secondPageEnvelope.Result.TotalCount);
+        Assert.Single(secondPageEnvelope.Result.Items);
+        Assert.Equal(gammaId, secondPageEnvelope.Result.Items[0].Id);
+
+        HttpResponseMessage deletedResponse =
+            await Client.GetAsync("/positions?isDeleted=true&search=beta");
+        ApiEnvelope<PagedResult<GetPositionMatrixResponse>> deletedEnvelope =
+            await ReadEnvelopeAsync<PagedResult<GetPositionMatrixResponse>>(deletedResponse);
+
+        Assert.Equal(HttpStatusCode.OK, deletedResponse.StatusCode);
+        Assert.NotNull(deletedEnvelope.Result);
+        Assert.Equal(1L, deletedEnvelope.Result.TotalCount);
+        Assert.Single(deletedEnvelope.Result.Items);
+        Assert.Equal(betaId, deletedEnvelope.Result.Items[0].Id);
+
+        HttpResponseMessage searchResponse = await Client.GetAsync("/positions?search=alpha");
+        ApiEnvelope<PagedResult<GetPositionMatrixResponse>> searchEnvelope =
+            await ReadEnvelopeAsync<PagedResult<GetPositionMatrixResponse>>(searchResponse);
+
+        Assert.Equal(HttpStatusCode.OK, searchResponse.StatusCode);
+        Assert.NotNull(searchEnvelope.Result);
+        Assert.Equal(1L, searchEnvelope.Result.TotalCount);
+        Assert.Equal(alphaId, searchEnvelope.Result.Items[0].Id);
+    }
+
+    [Theory]
+    [InlineData("/positions?page=0")]
+    [InlineData("/positions?sortBy=rawSql")]
+    [InlineData("/positions?sortDir=sideways")]
+    public async Task ListPositions_InvalidParameters_ReturnBadRequest(string url)
+    {
+        HttpResponseMessage response = await Client.GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        ApiEnvelope<PagedResult<GetPositionMatrixResponse>> envelope =
+            await ReadEnvelopeAsync<PagedResult<GetPositionMatrixResponse>>(response);
+
+        Assert.True(envelope.IsError);
+        Assert.NotNull(envelope.Errors);
+        Assert.Contains(envelope.Errors, error => error.Code == "value.is.invalid");
     }
 }

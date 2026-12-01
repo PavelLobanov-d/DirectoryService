@@ -1,5 +1,5 @@
-﻿using DirectoryService.Contracts;
+﻿using DirectoryService.Contracts.PositionsMatrix;
 
 namespace DirectoryService.Core.PositionsMatrix.Queries.Get;
 
-public record PositionMatrixGetCommand(SelectDto Request) : ICommand;
+public record PositionMatrixGetCommand(GetPositionsMatrixRequest Request) : ICommand;

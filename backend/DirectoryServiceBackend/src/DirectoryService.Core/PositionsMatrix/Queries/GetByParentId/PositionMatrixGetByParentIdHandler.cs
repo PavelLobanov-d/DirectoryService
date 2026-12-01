@@ -1,22 +1,23 @@
-﻿using CSharpFunctionalExtensions;
+﻿using System.Data;
+using CSharpFunctionalExtensions;
+using Dapper;
 using DirectoryService.Contracts.PositionsMatrix;
 using DirectoryService.Core.Database;
-using DirectoryService.Domain.PositionsMatrix;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace DirectoryService.Core.PositionsMatrix.Queries.GetByParentId;
 
-public class PositionMatrixGetByParentIdHandler : ICommandHandler<List<GetPositionMatrixResponse>, PositionMatrixGetByParentIdCommand>
+public class PositionMatrixGetByParentIdHandler
+    : ICommandHandler<List<GetPositionMatrixResponse>, PositionMatrixGetByParentIdCommand>
 {
-    private readonly IReadDbContext _readDbContext;
+    private readonly IDbConnectionFactory _connectionFactory;
     private readonly ILogger<PositionMatrixGetByParentIdHandler> _logger;
 
     public PositionMatrixGetByParentIdHandler(
-        IReadDbContext readDbContext,
+        IDbConnectionFactory connectionFactory,
         ILogger<PositionMatrixGetByParentIdHandler> logger)
     {
-        _readDbContext = readDbContext;
+        _connectionFactory = connectionFactory;
         _logger = logger;
     }
 
@@ -24,37 +25,72 @@ public class PositionMatrixGetByParentIdHandler : ICommandHandler<List<GetPositi
         PositionMatrixGetByParentIdCommand command,
         CancellationToken cancellationToken = default)
     {
-        var parentId = new PositionMatrixId(command.ParentPositionMatrixId);
+        const string sql = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM positionsmatrix parent
+                WHERE parent.id = @parentId
+                  AND parent.deleted_at IS NULL
+            );
 
-        bool parentExists = await _readDbContext.PositionsRead
-            .AnyAsync(p => p.Id == parentId, cancellationToken)
+            SELECT
+                child.id,
+                child.name,
+                child.path::text AS path,
+                child.parentid,
+                ARRAY(
+                    SELECT grandchild.id
+                    FROM positionsmatrix grandchild
+                    WHERE grandchild.parentid = child.id
+                      AND grandchild.deleted_at IS NULL
+                    ORDER BY grandchild.name, grandchild.id
+                ) AS childsids
+            FROM positionsmatrix child
+            WHERE child.deleted_at IS NULL
+              AND child.parentid = @parentId
+            ORDER BY child.name, child.id;
+            """;
+
+        using IDbConnection connection = await _connectionFactory
+            .CreateConnectionAsync(cancellationToken)
             .ConfigureAwait(false);
+
+        using SqlMapper.GridReader grid = await connection
+            .QueryMultipleAsync(new CommandDefinition(
+                sql,
+                new { parentId = command.ParentPositionMatrixId },
+                cancellationToken: cancellationToken))
+            .ConfigureAwait(false);
+
+        bool parentExists = await grid.ReadSingleAsync<bool>().ConfigureAwait(false);
         if (!parentExists)
         {
-            _logger.LogInformation("PositionMatrix {PositionMatrixId} not found", command.ParentPositionMatrixId);
+            _logger.LogInformation(
+                "PositionMatrix {PositionMatrixId} not found",
+                command.ParentPositionMatrixId);
             return GeneralErrors.NotFound(command.ParentPositionMatrixId, "Position").ToErrors();
         }
 
-        var rows = await _readDbContext.PositionsRead
-            .Where(p => p.ParentId == parentId)
-            .Select(p => new
-            {
-                p.Id,
-                p.Name,
-                p.Path,
-                p.ParentId,
-                ChildsIds = p.Childs.Select(c => c.Id).ToList(),
-            })
-            .ToListAsync(cancellationToken)
+        IEnumerable<PositionMatrixChildRow> rows = await grid
+            .ReadAsync<PositionMatrixChildRow>()
             .ConfigureAwait(false);
 
         return rows
             .Select(row => new GetPositionMatrixResponse(
-                row.Id.Value,
-                row.Name.Value,
-                row.Path.Value,
-                row.ParentId?.Value,
-                row.ChildsIds.Select(c => c.Value).ToList()))
+                row.Id,
+                row.Name,
+                row.Path,
+                row.ParentId,
+                row.ChildsIds.ToList()))
             .ToList();
+    }
+
+    private sealed class PositionMatrixChildRow
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = null!;
+        public string Path { get; set; } = null!;
+        public Guid? ParentId { get; set; }
+        public Guid[] ChildsIds { get; set; } = [];
     }
 }

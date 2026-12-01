@@ -40,12 +40,13 @@ public class PositionMatrixController : ControllerBase
     }
 
     [HttpGet]
-    [ProducesResponseType<Envelope<List<GetPositionMatrixResponse>>>(200)]
+    [ProducesResponseType<Envelope<PagedResult<GetPositionMatrixResponse>>>(200)]
+    [ProducesResponseType<Envelope>(400)]
     [ProducesResponseType<Envelope>(500)]
     [ProducesResponseType<Envelope>(404)]
-    public async Task<EndPointResult<List<GetPositionMatrixResponse>>> GetAsync(
-        [FromServices] ICommandHandler<List<GetPositionMatrixResponse>, PositionMatrixGetCommand> handler,
-        [FromQuery] SelectDto request,
+    public async Task<EndPointResult<PagedResult<GetPositionMatrixResponse>>> GetAsync(
+        [FromServices] ICommandHandler<PagedResult<GetPositionMatrixResponse>, PositionMatrixGetCommand> handler,
+        [FromQuery] GetPositionsMatrixRequest request,
         CancellationToken cancellationToken)
     {
         var command = new PositionMatrixGetCommand(request);

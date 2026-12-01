@@ -41,7 +41,7 @@ public sealed class DepartmentsTests : IntegrationTestBase
         Assert.Equal("Dept Alpha", departmentEnvelope.Result.Name);
         Assert.Contains(locationId, departmentEnvelope.Result.LocationsIds ?? []);
 
-        HttpResponseMessage listResponse = await Client.GetAsync("/departments?search=name%3Ddept%20alpha");
+        HttpResponseMessage listResponse = await Client.GetAsync("/departments?search=dept%20alpha");
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
 
         ApiEnvelope<GetDepartmentsResponse> listEnvelope =
@@ -52,7 +52,7 @@ public sealed class DepartmentsTests : IntegrationTestBase
         Assert.Equal(1L, listEnvelope.Result.TotalCount);
         Assert.Single(listEnvelope.Result.Items);
 
-        HttpResponseMessage commonSearchResponse = await Client.GetAsync("/departments?search=name%3Ddept");
+        HttpResponseMessage commonSearchResponse = await Client.GetAsync("/departments?search=dept");
         ApiEnvelope<GetDepartmentsResponse> commonSearchEnvelope =
             await ReadEnvelopeAsync<GetDepartmentsResponse>(commonSearchResponse);
 
@@ -74,7 +74,7 @@ public sealed class DepartmentsTests : IntegrationTestBase
         Assert.Equal(0, await CountRowsAsync("department_chiefpositions", "department_id", departmentId));
 
         HttpResponseMessage listAfterDeleteResponse =
-            await Client.GetAsync("/departments?search=name%3Ddept%20alpha");
+            await Client.GetAsync("/departments?search=dept%20alpha");
         ApiEnvelope<GetDepartmentsResponse> listAfterDeleteEnvelope =
             await ReadEnvelopeAsync<GetDepartmentsResponse>(listAfterDeleteResponse);
 
@@ -105,7 +105,7 @@ public sealed class DepartmentsTests : IntegrationTestBase
             parentDepartmentId,
             locationId);
 
-        HttpResponseMessage parentResponse = await Client.GetAsync("/departments?search=path%3Dpathparent");
+        HttpResponseMessage parentResponse = await Client.GetAsync("/departments?search=pathparent");
         ApiEnvelope<GetDepartmentsResponse> parentEnvelope =
             await ReadEnvelopeAsync<GetDepartmentsResponse>(parentResponse);
 
@@ -116,7 +116,7 @@ public sealed class DepartmentsTests : IntegrationTestBase
         Assert.Contains(parentEnvelope.Result.Items, item => item.Id == childDepartmentId);
 
         HttpResponseMessage childResponse =
-            await Client.GetAsync("/departments?search=path%3Dpathparent.pathchild");
+            await Client.GetAsync("/departments?search=pathparent.pathchild");
         ApiEnvelope<GetDepartmentsResponse> childEnvelope =
             await ReadEnvelopeAsync<GetDepartmentsResponse>(childResponse);
 
@@ -190,7 +190,7 @@ public sealed class DepartmentsTests : IntegrationTestBase
         Assert.Equal("digitdept2", getEnvelope.Result.Path);
 
         HttpResponseMessage listResponse =
-            await Client.GetAsync("/departments?search=path%3Ddigitdept2");
+            await Client.GetAsync("/departments?search=digitdept2");
         ApiEnvelope<GetDepartmentsResponse> listEnvelope =
             await ReadEnvelopeAsync<GetDepartmentsResponse>(listResponse);
 
@@ -236,6 +236,92 @@ public sealed class DepartmentsTests : IntegrationTestBase
         Assert.True(envelope.IsError);
         Assert.NotNull(envelope.Errors);
         Assert.Contains(envelope.Errors, error => error.Code == "record.already.exist");
+    }
+
+    [Fact]
+    public async Task ListDepartments_FiltersSortsPaginatesAndIncludesDeleted()
+    {
+        Guid chiefId = await CreatePositionAsync("Director", "director");
+        Guid locationId = await CreateLocationAsync("List Office", "List street 1");
+
+        Guid alphaId = await CreateDepartmentAsync(
+            "Alpha Dept",
+            "alphadept",
+            chiefId,
+            locationsId: locationId);
+        Guid betaId = await CreateDepartmentAsync(
+            "Beta Dept",
+            "betadept",
+            chiefId,
+            locationsId: locationId);
+        Guid gammaId = await CreateDepartmentAsync(
+            "Gamma Dept",
+            "gammadept",
+            chiefId,
+            locationsId: locationId);
+
+        HttpResponseMessage deleteResponse = await Client.DeleteAsync($"/departments/{betaId}");
+        Assert.Equal(HttpStatusCode.OK, deleteResponse.StatusCode);
+
+        HttpResponseMessage activeResponse = await Client.GetAsync(
+            "/departments?sortBy=name&sortDir=desc&pageSize=1");
+        ApiEnvelope<GetDepartmentsResponse> activeEnvelope =
+            await ReadEnvelopeAsync<GetDepartmentsResponse>(activeResponse);
+
+        Assert.Equal(HttpStatusCode.OK, activeResponse.StatusCode);
+        Assert.NotNull(activeEnvelope.Result);
+        Assert.Equal(2L, activeEnvelope.Result.TotalCount);
+        Assert.Single(activeEnvelope.Result.Items);
+        Assert.Equal(gammaId, activeEnvelope.Result.Items[0].Id);
+
+        HttpResponseMessage secondPageResponse = await Client.GetAsync(
+            "/departments?sortBy=name&sortDir=asc&page=2&pageSize=1");
+        ApiEnvelope<GetDepartmentsResponse> secondPageEnvelope =
+            await ReadEnvelopeAsync<GetDepartmentsResponse>(secondPageResponse);
+
+        Assert.Equal(HttpStatusCode.OK, secondPageResponse.StatusCode);
+        Assert.NotNull(secondPageEnvelope.Result);
+        Assert.Equal(2L, secondPageEnvelope.Result.TotalCount);
+        Assert.Single(secondPageEnvelope.Result.Items);
+        Assert.Equal(gammaId, secondPageEnvelope.Result.Items[0].Id);
+
+        HttpResponseMessage deletedResponse =
+            await Client.GetAsync("/departments?isDeleted=true&search=beta");
+        ApiEnvelope<GetDepartmentsResponse> deletedEnvelope =
+            await ReadEnvelopeAsync<GetDepartmentsResponse>(deletedResponse);
+
+        Assert.Equal(HttpStatusCode.OK, deletedResponse.StatusCode);
+        Assert.NotNull(deletedEnvelope.Result);
+        Assert.Equal(1L, deletedEnvelope.Result.TotalCount);
+        Assert.Single(deletedEnvelope.Result.Items);
+        Assert.Equal(betaId, deletedEnvelope.Result.Items[0].Id);
+
+        HttpResponseMessage searchResponse = await Client.GetAsync("/departments?search=alpha");
+        ApiEnvelope<GetDepartmentsResponse> searchEnvelope =
+            await ReadEnvelopeAsync<GetDepartmentsResponse>(searchResponse);
+
+        Assert.Equal(HttpStatusCode.OK, searchResponse.StatusCode);
+        Assert.NotNull(searchEnvelope.Result);
+        Assert.Equal(1L, searchEnvelope.Result.TotalCount);
+        Assert.Equal(alphaId, searchEnvelope.Result.Items[0].Id);
+    }
+
+    [Theory]
+    [InlineData("/departments?page=0")]
+    [InlineData("/departments?sortBy=rawSql")]
+    [InlineData("/departments?sortDir=sideways")]
+    public async Task ListDepartments_InvalidParameters_ReturnBadRequest(string url)
+    {
+        HttpResponseMessage response = await Client.GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        ApiEnvelope<GetDepartmentsResponse> envelope =
+            await ReadEnvelopeAsync<GetDepartmentsResponse>(response);
+
+        Assert.True(envelope.IsError);
+        Assert.NotNull(envelope.Errors);
+        Assert.Contains(envelope.Errors, error => error.Code == "value.is.invalid");
     }
 }
 

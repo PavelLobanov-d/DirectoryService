@@ -7,6 +7,8 @@ public record GetDepartmentResponse(
     string Path,
     string Name,
     Guid? ParentId,
+    DateTime UpdatedAt,
+    DateTime? DeletedAt,
     List<Guid>? ChildsIds,
     List<Guid>? LocationsIds,
     List<Guid>? PositionsIds);

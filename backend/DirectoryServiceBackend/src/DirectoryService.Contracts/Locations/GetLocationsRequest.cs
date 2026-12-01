@@ -1,4 +1,4 @@
-namespace DirectoryService.Contracts.Locations;
+﻿namespace DirectoryService.Contracts.Locations;
 
 public record GetLocationsRequest(
     string? Search,
@@ -6,4 +6,5 @@ public record GetLocationsRequest(
     string? SortBy,
     string? SortDir,
     int? Page,
-    int? PageSize);
+    int? PageSize,
+    bool? IsDeleted);

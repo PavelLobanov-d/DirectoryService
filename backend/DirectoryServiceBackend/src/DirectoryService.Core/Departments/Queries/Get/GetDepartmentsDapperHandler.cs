@@ -114,6 +114,8 @@ public class GetDepartmentsDapperHandler : ICommandHandler<GetDepartmentsRespons
                 d.path::text AS path,
                 d.parentid,
                 dcp.positionmatrix_id AS chiefpositionid,
+                d.updated_at,
+                d.deleted_at,
                 ARRAY(SELECT c.id FROM departments c WHERE c.parentid = d.id AND c.deleted_at IS NULL) AS childsids,
                 ARRAY(SELECT dl.location_id FROM department_locations dl WHERE dl.department_id = d.id) AS locationsids,
                 ARRAY(SELECT dp.position_id FROM department_positions dp WHERE dp.department_id = d.id) AS positionsids
@@ -145,6 +147,8 @@ public class GetDepartmentsDapperHandler : ICommandHandler<GetDepartmentsRespons
                 row.Path,
                 row.Name,
                 row.ParentId,
+                row.UpdatedAt,
+                row.DeletedAt,
                 row.ChildsIds?.ToList() ?? [],
                 row.LocationsIds?.ToList() ?? [],
                 row.PositionsIds?.ToList() ?? []))
@@ -197,6 +201,8 @@ public class GetDepartmentsDapperHandler : ICommandHandler<GetDepartmentsRespons
         public string Name { get; set; } = null!;
         public string Path { get; set; } = null!;
         public Guid? ParentId { get; set; }
+        public DateTime UpdatedAt { get; set; }
+        public DateTime? DeletedAt { get; set; }
         public Guid? ChiefPositionId { get; set; }
         public Guid[]? ChildsIds { get; set; }
         public Guid[]? LocationsIds { get; set; }

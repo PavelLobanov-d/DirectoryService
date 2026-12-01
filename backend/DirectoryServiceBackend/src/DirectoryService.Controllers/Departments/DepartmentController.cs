@@ -41,11 +41,12 @@ public class DepartmentController : ControllerBase
     }
     [HttpGet]
     [ProducesResponseType<Envelope<GetDepartmentsResponse>>(200)]
+    [ProducesResponseType<Envelope>(400)]
     [ProducesResponseType<Envelope>(500)]
     [ProducesResponseType<Envelope>(404)]
     public async Task<EndPointResult<GetDepartmentsResponse>> GetAsync(
         [FromServices] ICommandHandler<GetDepartmentsResponse, GetDepartmentCommand> handler,
-        [FromQuery] SelectDto request,
+        [FromQuery] GetDepartmentsRequest request,
         CancellationToken cancellationToken)
     {
         var command = new GetDepartmentCommand(request);

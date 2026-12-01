@@ -19,6 +19,8 @@ public class LocationGetHandler : ICommandHandler<PagedResult<LocationListItemDt
             ["name"] = "lower(name)",
             ["createdat"] = "created_at",
             ["created_at"] = "created_at",
+            ["deletedat"] = "deleted_at",
+            ["deleted_at"] = "deleted_at",
             ["date"] = "created_at",
             ["departmentcount"] = "department_count",
             ["department_count"] = "department_count",
@@ -30,15 +32,17 @@ public class LocationGetHandler : ICommandHandler<PagedResult<LocationListItemDt
                    l.name,
                    l.address,
                    l.created_at,
+                   l.deleted_at,
                    count(dl.id)::int AS department_count
             FROM locations AS l
             LEFT JOIN department_locations AS dl ON dl.location_id = l.id
-            WHERE l.deleted_at IS NULL
-              AND (@searchPattern IS NULL OR l.name ILIKE @searchPattern ESCAPE '\')
-            GROUP BY l.id, l.name, l.address, l.created_at
+            WHERE ((@isDeleted IS NULL AND l.deleted_at IS NULL) OR (l.deleted_at IS NOT NULL) = @isDeleted)
+              AND (@searchPattern IS NULL OR l.name ILIKE @searchPattern ESCAPE '\' OR l.address ILIKE @searchPattern ESCAPE '\')
+            GROUP BY l.id, l.name, l.address, l.created_at, l.deleted_at
             HAVING (@minDepartmentCount IS NULL OR count(dl.id) >= @minDepartmentCount)
         )
         """;
+    //            WHERE l.deleted_at IS NULL
 
     private readonly IDbConnectionFactory _connectionFactory;
     private readonly ILogger<LocationGetHandler> _logger;
@@ -76,10 +80,12 @@ public class LocationGetHandler : ICommandHandler<PagedResult<LocationListItemDt
         string sqlSortDirection;
         if (sortDir is "" or "asc")
             sqlSortDirection = "ASC";
-        else if (sortDir == "desc")
+        else if (sortDir is "desc")
             sqlSortDirection = "DESC";
         else
             return GeneralErrors.ValueIsInvalid(nameof(request.SortDir)).ToErrors();
+
+        bool? isDeleted = request.IsDeleted;
 
         string? searchPattern = string.IsNullOrWhiteSpace(request.Search)
             ? null
@@ -98,6 +104,7 @@ public class LocationGetHandler : ICommandHandler<PagedResult<LocationListItemDt
                    p.name AS "Name",
                    p.address AS "Address",
                    p.created_at AS "CreatedAt",
+                   p.deleted_at AS "DeletedAt",
                    p.department_count AS "DepartmentCount"
             FROM total AS t
             LEFT JOIN LATERAL (
@@ -105,6 +112,7 @@ public class LocationGetHandler : ICommandHandler<PagedResult<LocationListItemDt
                        name,
                        address,
                        created_at,
+                       deleted_at,
                        department_count
                 FROM filtered_locations
                 ORDER BY {sortExpression} {sqlSortDirection}, id ASC
@@ -118,6 +126,7 @@ public class LocationGetHandler : ICommandHandler<PagedResult<LocationListItemDt
             minDepartmentCount = request.MinDepartmentCount,
             pageSize,
             offset,
+            isDeleted
         };
 
         using IDbConnection connection = await _connectionFactory
@@ -137,6 +146,7 @@ public class LocationGetHandler : ICommandHandler<PagedResult<LocationListItemDt
                 row.Name!,
                 row.Address!,
                 row.CreatedAt!.Value,
+                row.DeletedAt,
                 row.DepartmentCount!.Value))
             .ToList();
 
@@ -163,6 +173,7 @@ public class LocationGetHandler : ICommandHandler<PagedResult<LocationListItemDt
         public string? Name { get; set; }
         public string? Address { get; set; }
         public DateTime? CreatedAt { get; set; }
+        public DateTime? DeletedAt { get; set; }
         public int? DepartmentCount { get; set; }
     }
 }

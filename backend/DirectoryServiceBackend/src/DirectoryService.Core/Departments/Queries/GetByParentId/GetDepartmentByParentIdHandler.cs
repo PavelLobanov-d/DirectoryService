@@ -45,6 +45,8 @@ public class GetDepartmentByParentIdHandler : ICommandHandler<List<GetDepartment
                 d.Path,
                 d.Name,
                 d.ParentId,
+                d.UpdatedAt,
+                d.DeletedAt,
                 ChildsIds = d.Childs.Select(c => c.Id).ToList(),
                 LocationsIds = d.DepartmentLocations.Select(dl => dl.LocationId).ToList(),
                 PositionsIds = d.DepartmentPositions.Select(dp => dp.PositionMatrixId).ToList(),
@@ -59,6 +61,8 @@ public class GetDepartmentByParentIdHandler : ICommandHandler<List<GetDepartment
                     row.Path.Value,
                     row.Name.Value,
                     row.ParentId?.Value,
+                    row.UpdatedAt,
+                    row.DeletedAt,
                     row.ChildsIds.Select(c => c.Value).ToList(),
                     row.LocationsIds.Select(l => l.Value).ToList(),
                     row.PositionsIds.Select(p => p.Value).ToList()))
