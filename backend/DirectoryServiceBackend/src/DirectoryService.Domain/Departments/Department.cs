@@ -30,12 +30,12 @@ public sealed class Department : ISoftDeletable
     /// <summary>
     /// связь с должностью начальника департамента
     /// </summary>
-    public DepartmentChiefPosition DepartmentChiefPosition {  get; private set; }
+    public DepartmentChiefPosition? DepartmentChiefPosition { get; private set; }
 
     /// <summary>
     /// должность начальника департамента
     /// </summary>
-    public PositionMatrix ChiefPositionMatrix => DepartmentChiefPosition.PositionMatrix;
+    public PositionMatrix? ChiefPositionMatrix => DepartmentChiefPosition?.PositionMatrix;
 
     private readonly List<DepartmentPosition> _departmentPositions = [];
     public IReadOnlyList<DepartmentPosition> DepartmentPositions => _departmentPositions;
@@ -47,6 +47,12 @@ public sealed class Department : ISoftDeletable
     public void SoftDelete()
     {
         DeletedAt ??= DateTime.UtcNow;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    public void Restore()
+    {
+        DeletedAt = null;
         UpdatedAt = DateTime.UtcNow;
     }
 
@@ -139,7 +145,10 @@ public sealed class Department : ISoftDeletable
     /// <exception cref="DSException"></exception>
     public DepartmentPosition LinkPosition(PositionMatrix positionMatrix)
     {
-        if(!positionMatrix.isParent(this.ChiefPositionMatrix))
+        if (ChiefPositionMatrix is null)
+            throw new DSException("У департамента не назначен руководитель");
+
+        if(!positionMatrix.isParent(ChiefPositionMatrix))
         {
             throw new DSException("Добавляемая должность должна быть подчинённой руководителю департамента");
         }
@@ -244,7 +253,9 @@ public sealed class Department : ISoftDeletable
             Name = newName;
             result = true;
         }
-        if(newDepartmentChiefPosition != null && DepartmentChiefPosition.PositionMatrixId != newDepartmentChiefPosition.PositionMatrixId)
+        if (newDepartmentChiefPosition != null
+            && (DepartmentChiefPosition is null
+                || DepartmentChiefPosition.PositionMatrixId != newDepartmentChiefPosition.PositionMatrixId))
         {
             DepartmentChiefPosition = newDepartmentChiefPosition;
         }

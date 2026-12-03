@@ -3,7 +3,6 @@
 import Link from "next/link";
 import {
   Fragment,
-  use,
   useMemo,
   useState,
   type FormEvent,
@@ -40,6 +39,7 @@ import ChangeDepartmentLocationsDialog from "@/features/departments-manage/chang
 import ChangeDepartmentChiefDialog from "@/features/departments-manage/change-department-chief-dialog";
 import ChangeDepartmentPositionsDialog from "@/features/departments-manage/change-department-positions-dialog";
 import DeleteDepartmentDialog from "@/features/departments-manage/delete-department-dialog";
+import RestoreDepartmentDialog from "@/features/departments-manage/restore-department-dialog";
 import EntityStatisticsDialog from "@/features/statistics/entity-statistics-dialog";
 import {
   Card,
@@ -51,15 +51,17 @@ import {
 } from "@/shared/components/ui/card";
 
 export default function DepartmentDetails({
-  params,
+  id,
+  initialIncludeDeleted,
 }: {
-  params: Promise<{ id: string }>;
+  id: string;
+  initialIncludeDeleted: boolean;
 }) {
-  const { id } = use(params);
   const queryClient = useQueryClient();
   const [expandedDepartmentIds, setExpandedDepartmentIds] = useState<
     Set<string>
   >(new Set());
+  const [includeDeleted, setIncludeDeleted] = useState(initialIncludeDeleted);
   const [expandedPositionIds, setExpandedPositionIds] = useState<Set<string>>(
     new Set(),
   );
@@ -77,8 +79,8 @@ export default function DepartmentDetails({
     queryFn: () => DepartmentsApi.getById(id),
   });
   const childrenQuery = useQuery({
-    queryKey: ["departments", "children", id, false],
-    queryFn: () => DepartmentsApi.getChildren(id, false),
+    queryKey: ["departments", "children", id, includeDeleted],
+    queryFn: () => DepartmentsApi.getChildren(id, includeDeleted),
   });
   const ancestorsQuery = useQuery({
     queryKey: ["departments", "ancestors", id],
@@ -283,8 +285,9 @@ export default function DepartmentDetails({
   );
   const departmentChildQueries = useQueries({
     queries: expandedDepartmentIdsList.map((departmentId) => ({
-      queryKey: ["departments", "children", departmentId, false],
-      queryFn: () => DepartmentsApi.getChildren(departmentId, false),
+      queryKey: ["departments", "children", departmentId, includeDeleted],
+      queryFn: () =>
+        DepartmentsApi.getChildren(departmentId, includeDeleted),
     })),
   });
   const childrenById = useMemo(
@@ -355,7 +358,7 @@ export default function DepartmentDetails({
             />
           </button>
           <Link
-            href={`/departments/${item.id}`}
+            href={`/departments/${item.id}?includeDeleted=${includeDeleted}`}
             className="min-w-0 flex-1 text-sm text-primary hover:underline"
           >
             {item.name}
@@ -467,7 +470,7 @@ export default function DepartmentDetails({
         <>
           <header className="mb-8">
             <p className="text-sm font-medium text-primary">Департамент</p>
-            {isEditMode ? (
+            {isEditMode && !department.deletedAt ? (
               <form
                 onSubmit={handleUpdateDepartment}
                 className="mt-4 max-w-xl space-y-4"
@@ -569,7 +572,13 @@ export default function DepartmentDetails({
           <Card>
             <CardHeader className="grid-cols-[1fr_auto] items-center">
               <div className="flex min-w-0 items-center gap-3">
-                <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <span
+                  className={`flex size-12 shrink-0 items-center justify-center rounded-xl ${
+                    department.deletedAt
+                      ? "bg-muted/50 text-muted-foreground/60"
+                      : "bg-primary/10 text-primary"
+                  }`}
+                >
                   <Building2 aria-hidden="true" className="size-6" />
                 </span>
                 <div className="min-w-0 space-y-1">
@@ -585,23 +594,32 @@ export default function DepartmentDetails({
                   entityName={department.name}
                   entityType="department"
                 />
-                <Button
-                  type="button"
-                  variant={isEditMode ? "secondary" : "outline"}
-                  aria-pressed={isEditMode}
-                  onClick={toggleEditMode}
-                >
-                  {isEditMode ? (
-                    <Check aria-hidden="true" />
-                  ) : (
-                    <Pencil aria-hidden="true" />
-                  )}
-                  {isEditMode ? "Завершить редактирование" : "Изменить"}
-                </Button>
-                <DeleteDepartmentDialog
-                  departmentId={department.id}
-                  departmentName={department.name}
-                />
+                {!department.deletedAt && (
+                  <Button
+                    type="button"
+                    variant={isEditMode ? "secondary" : "outline"}
+                    aria-pressed={isEditMode}
+                    onClick={toggleEditMode}
+                  >
+                    {isEditMode ? (
+                      <Check aria-hidden="true" />
+                    ) : (
+                      <Pencil aria-hidden="true" />
+                    )}
+                    {isEditMode ? "Завершить редактирование" : "Изменить"}
+                  </Button>
+                )}
+                {department.deletedAt ? (
+                  <RestoreDepartmentDialog
+                    departmentId={department.id}
+                    departmentName={department.name}
+                  />
+                ) : (
+                  <DeleteDepartmentDialog
+                    departmentId={department.id}
+                    departmentName={department.name}
+                  />
+                )}
               </CardAction>
             </CardHeader>
             <CardContent className="space-y-6">
@@ -619,7 +637,7 @@ export default function DepartmentDetails({
                 </div>
                 {department.parentId ? (
                   <Link
-                    href={`/departments/${department.parentId}`}
+                    href={`/departments/${department.parentId}?includeDeleted=${includeDeleted}`}
                     className="mt-1 inline-block text-sm text-primary hover:underline"
                   >
                     {parent?.name ?? department.parentId}
@@ -630,14 +648,28 @@ export default function DepartmentDetails({
               </div>
 
               <div>
-                <div className="mb-3 flex items-center gap-2">
-                  <Network
-                    aria-hidden="true"
-                    className="size-4 text-muted-foreground"
-                  />
-                  <p className="text-sm font-medium text-muted-foreground">
-                    Дочерние департаменты
-                  </p>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Network
+                      aria-hidden="true"
+                      className="size-4 text-muted-foreground"
+                    />
+                    <p className="text-sm font-medium text-muted-foreground">
+                      Дочерние департаменты
+                    </p>
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={includeDeleted}
+                      onChange={(event) => {
+                        setIncludeDeleted(event.target.checked);
+                        setExpandedDepartmentIds(new Set());
+                      }}
+                      className="accent-primary"
+                    />
+                    Включая удалённые
+                  </label>
                 </div>
                 {children.length > 0 ? (
                   <div>

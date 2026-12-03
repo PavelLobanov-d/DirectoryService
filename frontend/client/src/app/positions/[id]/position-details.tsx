@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, use, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useMemo, useState, type FormEvent } from "react";
 import {
   useMutation,
   useQueries,
@@ -36,6 +36,8 @@ import {
   CardTitle,
 } from "@/shared/components/ui/card";
 import DeletePositionDialog from "@/features/positions-manage/delete-position-dialog";
+import RestorePositionDialog from "@/features/positions-manage/restore-position-dialog";
+import ChangePositionParentDialog from "@/features/positions-manage/change-position-parent-dialog";
 
 const updatePositionSchema = z.object({
   name: z
@@ -63,13 +65,15 @@ const updatePositionSchema = z.object({
 });
 
 export default function PositionDetails({
-  params,
+  id,
+  initialIncludeDeleted,
 }: {
-  params: Promise<{ id: string }>;
+  id: string;
+  initialIncludeDeleted: boolean;
 }) {
-  const { id } = use(params);
   const queryClient = useQueryClient();
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [includeDeleted, setIncludeDeleted] = useState(initialIncludeDeleted);
   const [isEditMode, setIsEditMode] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [slugDraft, setSlugDraft] = useState("");
@@ -107,8 +111,8 @@ export default function PositionDetails({
   const parent = parentQuery.data ?? null;
 
   const childrenQuery = useQuery({
-    queryKey: ["positions", "children", id],
-    queryFn: () => PositionsApi.getChildren(id),
+    queryKey: ["positions", "children", id, includeDeleted],
+    queryFn: () => PositionsApi.getChildren(id, includeDeleted),
   });
   const children = childrenQuery.data ?? [];
   const isLoading =
@@ -127,8 +131,8 @@ export default function PositionDetails({
   const expandedIdsList = useMemo(() => Array.from(expandedIds), [expandedIds]);
   const childQueries = useQueries({
     queries: expandedIdsList.map((positionId) => ({
-      queryKey: ["positions", "children", positionId],
-      queryFn: () => PositionsApi.getChildren(positionId),
+      queryKey: ["positions", "children", positionId, includeDeleted],
+      queryFn: () => PositionsApi.getChildren(positionId, includeDeleted),
     })),
   });
   const childrenById = useMemo(
@@ -250,7 +254,7 @@ export default function PositionDetails({
             />
           </button>
           <Link
-            href={`/positions/${item.id}`}
+            href={`/positions/${item.id}?includeDeleted=${includeDeleted}`}
             className="min-w-0 flex-1 text-sm text-primary hover:underline"
           >
             {item.name}
@@ -400,7 +404,13 @@ export default function PositionDetails({
           <Card>
             <CardHeader className="grid-cols-[1fr_auto] items-center">
               <div className="flex min-w-0 items-center gap-3">
-                <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <span
+                  className={`flex size-12 shrink-0 items-center justify-center rounded-xl ${
+                    position.deletedAt
+                      ? "bg-muted/50 text-muted-foreground/60"
+                      : "bg-primary/10 text-primary"
+                  }`}
+                >
                   <BriefcaseBusiness aria-hidden="true" className="size-6" />
                 </span>
                 <div className="min-w-0 space-y-1">
@@ -416,34 +426,51 @@ export default function PositionDetails({
                   entityName={position.name}
                   entityType="position"
                 />
-                <Button
-                  type="button"
-                  variant={isEditMode ? "secondary" : "outline"}
-                  aria-pressed={isEditMode}
-                  onClick={toggleEditMode}
-                  disabled={updatePosition.isPending}
-                >
-                  {isEditMode ? (
-                    <Check aria-hidden="true" />
-                  ) : (
-                    <Pencil aria-hidden="true" />
-                  )}
-                  {isEditMode ? "Завершить редактирование" : "Изменить"}
-                </Button>
-                <DeletePositionDialog
-                  positionId={position.id}
-                  positionName={position.name}
-                />
+                {!position.deletedAt && (
+                  <Button
+                    type="button"
+                    variant={isEditMode ? "secondary" : "outline"}
+                    aria-pressed={isEditMode}
+                    onClick={toggleEditMode}
+                    disabled={updatePosition.isPending}
+                  >
+                    {isEditMode ? (
+                      <Check aria-hidden="true" />
+                    ) : (
+                      <Pencil aria-hidden="true" />
+                    )}
+                    {isEditMode ? "Завершить редактирование" : "Изменить"}
+                  </Button>
+                )}
+                {position.deletedAt ? (
+                  <RestorePositionDialog
+                    positionId={position.id}
+                    positionName={position.name}
+                  />
+                ) : (
+                  <DeletePositionDialog
+                    positionId={position.id}
+                    positionName={position.name}
+                  />
+                )}
               </CardAction>
             </CardHeader>
             <CardContent className="space-y-6">
               <div>
-                <p className="text-sm font-medium text-muted-foreground">
-                  Родительская должность
-                </p>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium text-muted-foreground">
+                    Родительская должность
+                  </p>
+                  {isEditMode && !position.deletedAt && (
+                    <ChangePositionParentDialog
+                      position={position}
+                      currentParent={parent}
+                    />
+                  )}
+                </div>
                 {position.parentId ? (
                   <Link
-                    href={`/positions/${position.parentId}`}
+                    href={`/positions/${position.parentId}?includeDeleted=${includeDeleted}`}
                     className="mt-1 inline-block text-sm text-primary hover:underline"
                   >
                     {parent?.name ?? position.parentId}
@@ -464,6 +491,18 @@ export default function PositionDetails({
                       Подчинённые должности
                     </p>
                   </div>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={includeDeleted}
+                      onChange={(event) => {
+                        setIncludeDeleted(event.target.checked)
+                        setExpandedIds(new Set())
+                      }}
+                      className="accent-primary"
+                    />
+                    Включая удалённые
+                  </label>
                   <CreatePositionDialog parentPosition={position} />
                 </div>
                 {children.length > 0 ? (

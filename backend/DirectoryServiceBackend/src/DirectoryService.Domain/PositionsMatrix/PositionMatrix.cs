@@ -36,6 +36,12 @@ public sealed class PositionMatrix : ISoftDeletable
         UpdatedAt = DateTime.UtcNow;
     }
 
+    public void Restore()
+    {
+        DeletedAt = null;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
     /// <summary>
     /// название должности
     /// </summary>

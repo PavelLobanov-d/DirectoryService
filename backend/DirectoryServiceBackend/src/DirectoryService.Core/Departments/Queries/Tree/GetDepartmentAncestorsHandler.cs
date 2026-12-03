@@ -23,18 +23,16 @@ public class GetDepartmentAncestorsHandler
         string sql = $"""
             SELECT path::text
             FROM departments
-            WHERE id = @departmentId
-              AND deleted_at IS NULL;
+            WHERE id = @departmentId;
 
             SELECT
                 {DepartmentTreeSql.AncestorColumns}
             FROM departments a
-            WHERE a.deleted_at IS NULL
+            WHERE (@isDeleted IS TRUE OR a.deleted_at IS NULL)
               AND a.path @> (
                   SELECT path
                   FROM departments
                   WHERE id = @departmentId
-                    AND deleted_at IS NULL
               )
               AND a.id <> @departmentId
             ORDER BY nlevel(a.path), a.id;
@@ -47,7 +45,11 @@ public class GetDepartmentAncestorsHandler
         using SqlMapper.GridReader grid = await connection
             .QueryMultipleAsync(new CommandDefinition(
                 sql,
-                new { departmentId = command.DepartmentId },
+                new
+                {
+                    departmentId = command.DepartmentId,
+                    isDeleted = command.IsDeleted,
+                },
                 cancellationToken: cancellationToken))
             .ConfigureAwait(false);
 
@@ -65,3 +67,4 @@ public class GetDepartmentAncestorsHandler
         return rows.Select(row => row.ToResponse()).ToList();
     }
 }
+

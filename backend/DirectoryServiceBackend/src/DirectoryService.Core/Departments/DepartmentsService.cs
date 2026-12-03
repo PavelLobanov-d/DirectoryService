@@ -603,7 +603,7 @@ public class DepartmentsService : IDepartmentsService
         }
         PositionMatrix newChiefPositionMatrix = resultChiefPositionMatrixId.Value;
 
-        if (department.ChiefPositionMatrix.Id == newChiefPositionMatrix.Id)
+        if (department.ChiefPositionMatrix?.Id == newChiefPositionMatrix.Id)
             return false;
 
         //проверка на подчинённость должности начальника

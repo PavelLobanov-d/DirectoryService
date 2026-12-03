@@ -65,7 +65,8 @@ public class SearchPositionMatrixHandler
                       AND a.id <> m.id
                 ), '[]'::jsonb)::text AS ancestorsjson
             FROM positionsmatrix m
-            WHERE m.deleted_at IS NULL
+            WHERE ((@isDeleted IS NULL AND m.deleted_at IS NULL)
+                   OR (m.deleted_at IS NOT NULL) = @isDeleted)
               AND lower(m.name) LIKE @pattern ESCAPE '\'
             ORDER BY nlevel(m.path), m.name, m.id
             LIMIT @limit;
@@ -78,7 +79,7 @@ public class SearchPositionMatrixHandler
         IEnumerable<PositionMatrixTreeSearchRow> rows = await connection
             .QueryAsync<PositionMatrixTreeSearchRow>(new CommandDefinition(
                 sql,
-                new { pattern, limit = MAX_RESULTS },
+                new { pattern, limit = MAX_RESULTS, isDeleted = command.IsDeleted },
                 cancellationToken: cancellationToken))
             .ConfigureAwait(false);
 

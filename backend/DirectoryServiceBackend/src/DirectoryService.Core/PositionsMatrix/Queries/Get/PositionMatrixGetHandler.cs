@@ -159,6 +159,8 @@ public class PositionMatrixGetHandler
                 row.Name!,
                 row.Path!,
                 row.ParentId,
+                row.DeletedAt,
+                row.UpdatedAt,
                 row.ChildsIds?.ToList() ?? []))
             .ToList();
 
@@ -179,6 +181,8 @@ public class PositionMatrixGetHandler
         public string? Name { get; set; }
         public string? Path { get; set; }
         public Guid? ParentId { get; set; }
+        public DateTime? DeletedAt { get; set; }
+        public DateTime? UpdatedAt { get; set; }
         public Guid[]? ChildsIds { get; set; }
     }
 }

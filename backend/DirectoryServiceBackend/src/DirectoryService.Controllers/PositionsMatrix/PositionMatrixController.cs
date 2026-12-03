@@ -5,6 +5,7 @@ using DirectoryService.Core.PositionsMatrix.Commands.ChangeParent;
 using DirectoryService.Core.PositionsMatrix.Commands.Create;
 using DirectoryService.Core.PositionsMatrix.Commands.Delete;
 using DirectoryService.Core.PositionsMatrix.Commands.Rename;
+using DirectoryService.Core.PositionsMatrix.Commands.Restore;
 using DirectoryService.Core.PositionsMatrix.Commands.Update;
 using DirectoryService.Core.PositionsMatrix.Queries.Get;
 using DirectoryService.Core.PositionsMatrix.Queries.GetById;
@@ -73,9 +74,10 @@ public class PositionMatrixController : ControllerBase
     public async Task<EndPointResult<List<GetPositionMatrixResponse>>> GetChildrenAsync(
         [FromServices] ICommandHandler<List<GetPositionMatrixResponse>, PositionMatrixGetByParentIdCommand> handler,
         [FromRoute] Guid positionMatrixId,
+        [FromQuery] bool? includeDeleted,
         CancellationToken cancellationToken)
     {
-        var command = new PositionMatrixGetByParentIdCommand(positionMatrixId);
+        var command = new PositionMatrixGetByParentIdCommand(positionMatrixId, includeDeleted);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 
@@ -86,9 +88,10 @@ public class PositionMatrixController : ControllerBase
     public async Task<EndPointResult<List<PositionMatrixTreeSearchItemResponse>>> SearchAsync(
         [FromServices] ICommandHandler<List<PositionMatrixTreeSearchItemResponse>, PositionMatrixSearchCommand> handler,
         [FromQuery] string? q,
+        [FromQuery] bool? isDeleted,
         CancellationToken cancellationToken)
     {
-        var command = new PositionMatrixSearchCommand(q ?? string.Empty);
+        var command = new PositionMatrixSearchCommand(q ?? string.Empty, isDeleted);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 
@@ -164,6 +167,20 @@ public class PositionMatrixController : ControllerBase
         CancellationToken cancellationToken)
     {
         var command = new PositionMatrixDeleteCommand(positionMatrixId);
+        return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    [HttpPost("{positionMatrixId:guid}/restore")]
+    [ProducesResponseType<Envelope<bool>>(200)]
+    [ProducesResponseType<Envelope>(500)]
+    [ProducesResponseType<Envelope>(404)]
+    [ProducesResponseType<Envelope>(409)]
+    public async Task<EndPointResult<bool>> RestoreAsync(
+        [FromServices] ICommandHandler<bool, PositionMatrixRestoreCommand> handler,
+        [FromRoute] Guid positionMatrixId,
+        CancellationToken cancellationToken)
+    {
+        var command = new PositionMatrixRestoreCommand(positionMatrixId);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 }

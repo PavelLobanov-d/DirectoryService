@@ -2,6 +2,7 @@
 using System.Net.Http.Json;
 using DirectoryService.Contracts.Departments;
 using DirectoryService.IntegrationTests.Infrastructure;
+using Npgsql;
 using Xunit;
 
 namespace DirectoryService.IntegrationTests;
@@ -10,6 +11,37 @@ public sealed class DepartmentsTests : IntegrationTestBase
 {
     public DepartmentsTests(IntegrationTestFixture fixture) : base(fixture)
     {
+    }
+
+    [Fact]
+    public async Task GetDepartment_WithoutChiefPosition_ReturnsNullChiefPositionId()
+    {
+        Guid chiefId = await CreatePositionAsync("Director", "director");
+        Guid locationId = await CreateLocationAsync("No Chief Office", "No Chief street 1");
+        Guid departmentId = await CreateDepartmentAsync(
+            "No Chief Department",
+            "nochiefdepartment",
+            chiefId,
+            locationsId: locationId);
+
+        await using (var connection = new NpgsqlConnection(Fixture.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(
+                "DELETE FROM department_chiefpositions WHERE department_id = @departmentId",
+                connection);
+            command.Parameters.AddWithValue("departmentId", departmentId);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        HttpResponseMessage response = await Client.GetAsync($"/departments/{departmentId}");
+        ApiEnvelope<GetDepartmentResponse> envelope =
+            await ReadEnvelopeAsync<GetDepartmentResponse>(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(envelope.Result);
+        Assert.Equal(departmentId, envelope.Result.Id);
+        Assert.Null(envelope.Result.ChiefPositionId);
     }
 
     [Fact]
@@ -83,7 +115,46 @@ public sealed class DepartmentsTests : IntegrationTestBase
         Assert.Equal(0L, listAfterDeleteEnvelope.Result.TotalCount);
 
         HttpResponseMessage getDeletedResponse = await Client.GetAsync($"/departments/{departmentId}");
-        Assert.Equal(HttpStatusCode.NotFound, getDeletedResponse.StatusCode);
+        ApiEnvelope<GetDepartmentResponse> getDeletedEnvelope =
+            await ReadEnvelopeAsync<GetDepartmentResponse>(getDeletedResponse);
+
+        Assert.Equal(HttpStatusCode.OK, getDeletedResponse.StatusCode);
+        Assert.NotNull(getDeletedEnvelope.Result);
+        Assert.NotNull(getDeletedEnvelope.Result.DeletedAt);
+        Assert.Null(getDeletedEnvelope.Result.ChiefPositionId);
+    }
+
+    [Fact]
+    public async Task RestoreDepartment_ClearsDeletedAt()
+    {
+        Guid chiefId = await CreatePositionAsync("Director", "director");
+        Guid departmentId = await CreateDepartmentAsync(
+            "Restore Department",
+            "restoredepartment",
+            chiefId);
+
+        HttpResponseMessage deleteResponse =
+            await Client.DeleteAsync($"/departments/{departmentId}");
+        Assert.Equal(HttpStatusCode.OK, deleteResponse.StatusCode);
+
+        HttpResponseMessage restoreResponse =
+            await Client.PostAsync($"/departments/{departmentId}/restore", content: null);
+        ApiEnvelope<bool?> restoreEnvelope =
+            await ReadEnvelopeAsync<bool?>(restoreResponse);
+
+        Assert.Equal(HttpStatusCode.OK, restoreResponse.StatusCode);
+        Assert.False(restoreEnvelope.IsError);
+        Assert.True(restoreEnvelope.Result == true);
+        Assert.False(await IsSoftDeletedAsync("departments", "id", departmentId));
+
+        HttpResponseMessage getResponse =
+            await Client.GetAsync($"/departments/{departmentId}");
+        ApiEnvelope<GetDepartmentResponse> getEnvelope =
+            await ReadEnvelopeAsync<GetDepartmentResponse>(getResponse);
+
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        Assert.NotNull(getEnvelope.Result);
+        Assert.Null(getEnvelope.Result.DeletedAt);
     }
 
     [Fact]

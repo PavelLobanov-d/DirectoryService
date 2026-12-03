@@ -1,0 +1,26 @@
+# Build output
+**/bin/
+**/obj/
+**/TestResults/
+**/*.user
+**/*.suo
+
+# Tests are not needed in the runtime image
+DirectoryService.IntegrationTests/
+
+# Git and IDE
+.git/
+.gitignore
+.vs/
+.vscode/
+.idea/
+
+# Local configuration and secrets
+**/.env
+**/.env.*
+!**/.env.example
+appsettings.Local.json
+
+# Docker files are not needed in the build context
+Dockerfile
+.dockerignore

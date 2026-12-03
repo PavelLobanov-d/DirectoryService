@@ -25,13 +25,12 @@ public class GetDepartmentChildrenHandler
                 SELECT 1
                 FROM departments parent
                 WHERE parent.id = @departmentId
-                  AND (@includeDeleted OR parent.deleted_at IS NULL)
             );
 
             SELECT
                 {DepartmentTreeSql.ItemColumns}
             FROM departments d
-            WHERE (@includeDeleted OR d.deleted_at IS NULL)
+            WHERE (@isDeleted IS TRUE OR d.deleted_at IS NULL)
               AND d.parentid = @departmentId
             ORDER BY d.name, d.id;
             """;
@@ -46,7 +45,7 @@ public class GetDepartmentChildrenHandler
                 new
                 {
                     departmentId = command.DepartmentId,
-                    includeDeleted = command.IncludeDeleted,
+                    isDeleted = command.IsDeleted,
                 },
                 cancellationToken: cancellationToken))
             .ConfigureAwait(false);
@@ -62,3 +61,5 @@ public class GetDepartmentChildrenHandler
         return rows.Select(row => row.ToItemResponse()).ToList();
     }
 }
+
+

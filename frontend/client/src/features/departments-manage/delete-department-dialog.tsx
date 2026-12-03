@@ -25,7 +25,12 @@ export default function DeleteDepartmentDialog({
   const deleteDepartment = useMutation({
     mutationFn: () => DepartmentsApi.deleteDepartment(departmentId),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["departments"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["departments"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["statistics", "department", departmentId],
+        }),
+      ]);
       queryClient.removeQueries({
         queryKey: ["departments", "details", departmentId],
       });

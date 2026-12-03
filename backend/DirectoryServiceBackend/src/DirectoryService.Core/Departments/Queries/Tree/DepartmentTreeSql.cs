@@ -15,13 +15,13 @@ internal static class DepartmentTreeSql
             SELECT 1
             FROM departments child
             WHERE child.parentid = d.id
-              AND (@includeDeleted OR child.deleted_at IS NULL)
+              AND (@isDeleted IS TRUE OR child.deleted_at IS NULL)
         ) AS haschildren,
         (
             SELECT count(*)::int
             FROM departments child
             WHERE child.parentid = d.id
-              AND (@includeDeleted OR child.deleted_at IS NULL)
+              AND (@isDeleted IS TRUE OR child.deleted_at IS NULL)
         ) AS childrencount
         """;
 
@@ -68,3 +68,5 @@ internal sealed class DepartmentAncestorRow
         Path,
         Depth);
 }
+
+

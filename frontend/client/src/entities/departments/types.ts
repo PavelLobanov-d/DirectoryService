@@ -29,6 +29,7 @@ export type GetDepartmentResponse = {
   path: string;
   name: string;
   parentId: string | null;
+  deletedAt: string | null;
   childsIds: string[] | null;
   locationsIds: string[] | null;
   positionsIds: string[] | null;

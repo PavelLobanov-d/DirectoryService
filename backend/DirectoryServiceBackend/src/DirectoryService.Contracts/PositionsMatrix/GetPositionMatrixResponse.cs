@@ -8,5 +8,7 @@ public record GetPositionMatrixResponse
     string Name,
     string Path,
     Guid? ParentId,
+    DateTime? DeletedAt,
+    DateTime? UpdatedAt,
     List<Guid> ChildsIds
 );

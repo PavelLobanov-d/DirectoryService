@@ -3,6 +3,8 @@ import { apiClient } from "@/shared/api/axios-instance";
 import type { ApiEnvelope, PagedResult } from "@/shared/types";
 import type {
   CreatePositionMatrixDto,
+  ChangePositionMatrixParentDto,
+  ChangePositionMatrixParentResponse,
   GetPositionMatrixResponse,
   UpdatePositionMatrixDto,
   GetPositionsMatrixRequest,
@@ -28,18 +30,17 @@ export const PositionsApi = {
   },
 
   getAll: async (): Promise<GetPositionMatrixResponse[]> => {
-    const response =
-      await apiClient.get<ApiEnvelope<GetPositionMatrixResponse[]>>(
-        "/positions",
-      );
-
-    return getResult(response.data, "Не удалось загрузить должности");
+    return PositionsApi.getAllPagged();
   },
 
   searchTree: async (
     query: string,
+    isDeleted?: boolean | null,
   ): Promise<PositionMatrixTreeSearchItemResponse[]> => {
     const queryParams = new URLSearchParams({ q: query });
+    if (isDeleted !== undefined && isDeleted !== null) {
+      queryParams.set("isDeleted", String(isDeleted));
+    }
     const response = await apiClient.get<
       ApiEnvelope<PositionMatrixTreeSearchItemResponse[]>
     >(`/positions/search?${queryParams.toString()}`);
@@ -47,7 +48,9 @@ export const PositionsApi = {
     return getResult(response.data, "Не удалось выполнить поиск должностей");
   },
 
-  getAllPagged: async (): Promise<GetPositionMatrixResponse[]> => {
+  getAllPagged: async (
+    isDeleted?: boolean | null,
+  ): Promise<GetPositionMatrixResponse[]> => {
     const pageSize = 100;
     const positions: GetPositionMatrixResponse[] = [];
     let page = 1;
@@ -59,6 +62,7 @@ export const PositionsApi = {
         sortDir: "asc",
         page,
         pageSize,
+        isDeleted,
       });
       if (result.items.length === 0) {
         break;
@@ -89,6 +93,9 @@ export const PositionsApi = {
     }
     if (params.pageSize !== undefined && params.pageSize !== null) {
       queryParams.set("pageSize", params.pageSize.toString());
+    }
+    if (params.isDeleted !== undefined && params.isDeleted !== null) {
+      queryParams.set("isDeleted", String(params.isDeleted));
     }
 
     const response = await apiClient.get<
@@ -128,6 +135,20 @@ export const PositionsApi = {
     }
   },
 
+  changeParent: async (
+    id: string,
+    parent: ChangePositionMatrixParentDto,
+  ): Promise<ChangePositionMatrixParentResponse> => {
+    const response = await apiClient.put<
+      ApiEnvelope<ChangePositionMatrixParentResponse>
+    >(`/positions/${id}/parent`, parent);
+
+    return getResult(
+      response.data,
+      "Не удалось изменить родительскую должность",
+    );
+  },
+
   deletePosition: async (id: string): Promise<void> => {
     const response = await apiClient.delete<ApiEnvelope<boolean>>(
       `/positions/${id}`,
@@ -140,10 +161,28 @@ export const PositionsApi = {
     }
   },
 
-  getChildren: async (id: string): Promise<GetPositionMatrixResponse[]> => {
+  restorePosition: async (id: string): Promise<void> => {
+    const response = await apiClient.post<ApiEnvelope<boolean>>(
+      `/positions/${id}/restore`,
+    );
+
+    if (response.data.isError || response.data.result !== true) {
+      throw new Error(
+        response.data.errors?.[0]?.message ?? "Не удалось восстановить должность",
+      );
+    }
+  },
+
+  getChildren: async (
+    id: string,
+    includeDeleted = false,
+  ): Promise<GetPositionMatrixResponse[]> => {
+    const queryParams = new URLSearchParams({
+      includeDeleted: String(includeDeleted),
+    });
     const response = await apiClient.get<
       ApiEnvelope<GetPositionMatrixResponse[]>
-    >(`/positions/${id}/children`);
+    >(`/positions/${id}/children?${queryParams.toString()}`);
 
     return getResult(response.data, "Не удалось загрузить дочерние должности");
   },

@@ -10,6 +10,7 @@ using DirectoryService.Core.Departments.Commands.DetachLocation;
 using DirectoryService.Core.Departments.Commands.DetachPosition;
 using DirectoryService.Core.Departments.Commands.LinkLocation;
 using DirectoryService.Core.Departments.Commands.LinkPosition;
+using DirectoryService.Core.Departments.Commands.Restore;
 using DirectoryService.Core.Departments.Commands.Update;
 using DirectoryService.Core.Departments.Queries.Get;
 using DirectoryService.Core.Departments.Queries.GetById;
@@ -116,10 +117,10 @@ public class DepartmentController : ControllerBase
     public async Task<EndPointResult<List<DepartmentTreeItemResponse>>> GetChildrenAsync(
         [FromServices] ICommandHandler<List<DepartmentTreeItemResponse>, GetDepartmentChildrenCommand> handler,
         [FromRoute] Guid departmentId,
-        CancellationToken cancellationToken,
-        [FromQuery] bool includeDeleted = false)
+        [FromQuery] bool? isDeleted = null,
+        CancellationToken cancellationToken = default)
     {
-        var command = new GetDepartmentChildrenCommand(departmentId, includeDeleted);
+        var command = new GetDepartmentChildrenCommand(departmentId, isDeleted);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 
@@ -130,9 +131,10 @@ public class DepartmentController : ControllerBase
     public async Task<EndPointResult<List<DepartmentAncestorResponse>>> GetAncestorsAsync(
         [FromServices] ICommandHandler<List<DepartmentAncestorResponse>, GetDepartmentAncestorsCommand> handler,
         [FromRoute] Guid departmentId,
-        CancellationToken cancellationToken)
+        [FromQuery] bool? isDeleted = null,
+        CancellationToken cancellationToken = default)
     {
-        var command = new GetDepartmentAncestorsCommand(departmentId);
+        var command = new GetDepartmentAncestorsCommand(departmentId, isDeleted);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 
@@ -142,9 +144,9 @@ public class DepartmentController : ControllerBase
     public async Task<EndPointResult<List<DepartmentTreeItemResponse>>> GetTreeAsync(
         [FromServices] ICommandHandler<List<DepartmentTreeItemResponse>, GetDepartmentTreeCommand> handler,
         CancellationToken cancellationToken,
-        [FromQuery] bool includeDeleted = false)
+        [FromQuery] bool? isDeleted = null)
     {
-        return await handler.ExecuteAsync(new GetDepartmentTreeCommand(includeDeleted), cancellationToken)
+        return await handler.ExecuteAsync(new GetDepartmentTreeCommand(isDeleted), cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -156,9 +158,9 @@ public class DepartmentController : ControllerBase
         [FromServices] ICommandHandler<List<DepartmentTreeSearchItemResponse>, SearchDepartmentTreeCommand> handler,
         [FromQuery] string? q,
         CancellationToken cancellationToken,
-        [FromQuery] bool includeDeleted = false)
+        [FromQuery] bool? isDeleted = null)
     {
-        var command = new SearchDepartmentTreeCommand(q ?? string.Empty, includeDeleted);
+        var command = new SearchDepartmentTreeCommand(q ?? string.Empty, isDeleted);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 
@@ -225,6 +227,20 @@ public class DepartmentController : ControllerBase
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 
+    [HttpPost("{departmentId:guid}/restore")]
+    [ProducesResponseType<Envelope<bool>>(200)]
+    [ProducesResponseType<Envelope>(500)]
+    [ProducesResponseType<Envelope>(404)]
+    [ProducesResponseType<Envelope>(409)]
+    public async Task<EndPointResult<bool>> RestoreAsync(
+        [FromServices] ICommandHandler<bool, RestoreDepartmentCommand> handler,
+        [FromRoute] Guid departmentId,
+        CancellationToken cancellationToken)
+    {
+        var command = new RestoreDepartmentCommand(departmentId);
+        return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
     [HttpPut("move/{departmentId:guid}")]
     [ProducesResponseType<Envelope<List<Department>>>(200)]
     [ProducesResponseType<Envelope>(500)]
@@ -269,3 +285,4 @@ public class DepartmentController : ControllerBase
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 }
+

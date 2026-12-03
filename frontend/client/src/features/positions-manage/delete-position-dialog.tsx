@@ -28,6 +28,9 @@ export default function DeletePositionDialog({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["positions"] }),
         queryClient.invalidateQueries({ queryKey: ["departments"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["statistics", "position", positionId],
+        }),
       ]);
       queryClient.removeQueries({
         queryKey: ["positions", "details", positionId],

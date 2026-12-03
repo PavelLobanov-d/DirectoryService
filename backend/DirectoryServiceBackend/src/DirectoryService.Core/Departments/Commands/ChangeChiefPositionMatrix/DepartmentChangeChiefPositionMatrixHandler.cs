@@ -47,7 +47,7 @@ public class DepartmentChangeChiefPositionMatrixHandler : ICommandHandler<bool, 
         if (departmentResult.Value is null)
             return GeneralErrors.NotFound(command.DepartmentId, nameof(Department)).ToErrors();
 
-        var department = departmentResult.Value;
+        Department department = departmentResult.Value;
 
         // 2. Поиск новой должности руководителя
         var newPositionResult = await _positionMatrixService.GetByIdAsync(command.NewChiefPositionMatrixId, cancellationToken).ConfigureAwait(false);
@@ -57,9 +57,9 @@ public class DepartmentChangeChiefPositionMatrixHandler : ICommandHandler<bool, 
         if (newPositionResult.Value is null)
             return GeneralErrors.NotFound(command.NewChiefPositionMatrixId, nameof(PositionMatrix)).ToErrors();
 
-        var newChiefPositionMatrix = newPositionResult.Value;
+        PositionMatrix newChiefPositionMatrix = newPositionResult.Value;
 
-        if (department.ChiefPositionMatrix.Id == newChiefPositionMatrix.Id)
+        if (department.ChiefPositionMatrix?.Id == newChiefPositionMatrix.Id)
             return false;
 
         // 3. Проверка иерархии должностей относительно родительского департамента
@@ -70,17 +70,16 @@ public class DepartmentChangeChiefPositionMatrixHandler : ICommandHandler<bool, 
         // 4. Поиск текущей привязки начальника департамента
         var currentChiefPositionResult = await _departmentChiefPositionsRepository
             .GetByDepartmentIdAsync(department.Id.Value, cancellationToken).ConfigureAwait(false);
-
         if (currentChiefPositionResult.IsFailure)
         {
             _logger.LogError("Failed to get chief position for department {DepartmentId}: {Error}", department.Id.Value, currentChiefPositionResult.Error);
             return GeneralErrors.Failure("Ошибка поиска привязки должности начальника департамента").ToErrors();
         }
-        if (currentChiefPositionResult.Value is null)
-        {
-            _logger.LogError("Record of DepartmentChiefPosition not found for department {DepartmentId}", department.Id.Value);
-            return GeneralErrors.NotFound(department.Id.Value, nameof(DepartmentChiefPosition)).ToErrors();
-        }
+        //if (currentChiefPositionResult.Value is null)
+        //{
+        //_logger.LogError("Record of DepartmentChiefPosition not found for department {DepartmentId}", department.Id.Value);
+        //return GeneralErrors.NotFound(department.Id.Value, nameof(DepartmentChiefPosition)).ToErrors();
+        //}
 
         // 5. Выполнение изменений в транзакции
         var transactionScopeResult = await _transactionManager.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -89,17 +88,19 @@ public class DepartmentChangeChiefPositionMatrixHandler : ICommandHandler<bool, 
 
         await using var transactionScope = transactionScopeResult.Value;
 
-        var deleteResult = await _departmentChiefPositionsRepository
-            .DeleteAsync(currentChiefPositionResult.Value, cancellationToken).ConfigureAwait(false);
-
-        if (deleteResult.IsFailure)
+        if (currentChiefPositionResult.Value is not null)
         {
-            _logger.LogError("Failed to delete old chief position for department {DepartmentId}: {Error}", department.Id.Value, deleteResult.Error);
-            var rollbackResult = await transactionScope.RollBackAsync(cancellationToken).ConfigureAwait(false);
-            if (rollbackResult.IsFailure)
-                return rollbackResult.Error.ToErrors();
+            var deleteResult = await _departmentChiefPositionsRepository
+                .DeleteAsync(currentChiefPositionResult.Value, cancellationToken).ConfigureAwait(false);
+            if (deleteResult.IsFailure)
+            {
+                _logger.LogError("Failed to delete old chief position for department {DepartmentId}: {Error}", department.Id.Value, deleteResult.Error);
+                var rollbackResult = await transactionScope.RollBackAsync(cancellationToken).ConfigureAwait(false);
+                if (rollbackResult.IsFailure)
+                    return rollbackResult.Error.ToErrors();
 
-            return deleteResult.Error.ToErrors();
+                return deleteResult.Error.ToErrors();
+            }
         }
 
         // Используем ОДИН экземпляр новой привязки
@@ -128,7 +129,8 @@ public class DepartmentChangeChiefPositionMatrixHandler : ICommandHandler<bool, 
             parentTypeName: null,
             cancellationToken).ConfigureAwait(false);
 
-        await _stats.CreateAsync(
+        if (currentChiefPositionResult.Value is not null)
+            await _stats.CreateAsync(
             currentChiefPositionResult.Value.PositionMatrixId.Value,
             nameof(PositionMatrix),
             Statistica.Level.FINE,

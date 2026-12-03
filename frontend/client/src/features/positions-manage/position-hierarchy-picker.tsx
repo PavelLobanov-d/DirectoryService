@@ -10,12 +10,14 @@ type PositionHierarchyPickerProps = {
   positions: GetPositionMatrixResponse[];
   selectedId: string | null;
   onSelect: (positionId: string | null) => void;
+  inputId?: string;
 };
 
 export default function PositionHierarchyPicker({
   positions,
   selectedId,
   onSelect,
+  inputId = "create-position-parent",
 }: PositionHierarchyPickerProps) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const positionsByParentId = useMemo(() => {
@@ -113,7 +115,7 @@ export default function PositionHierarchyPicker({
   return (
     <div className="space-y-2">
       <Input
-        id="create-position-parent"
+        id={inputId}
         value={selectedLabel}
         placeholder="Корневая должность"
         readOnly

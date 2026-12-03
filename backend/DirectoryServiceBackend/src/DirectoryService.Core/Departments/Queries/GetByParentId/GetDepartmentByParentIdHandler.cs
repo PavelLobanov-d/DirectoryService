@@ -26,8 +26,10 @@ public class GetDepartmentByParentIdHandler : ICommandHandler<List<GetDepartment
         CancellationToken cancellationToken = default)
     {
         var parentId = new DepartmentId(command.ParentDepartmentId);
+        bool includeDeleted = command.IncludeDeleted ?? false;
 
         bool parentExists = await _readDbContext.DepartmentsRead
+            .IgnoreQueryFilters()
             .AnyAsync(d => d.Id == parentId, cancellationToken)
             .ConfigureAwait(false);
         if (!parentExists)
@@ -37,11 +39,14 @@ public class GetDepartmentByParentIdHandler : ICommandHandler<List<GetDepartment
         }
 
         var rows = await _readDbContext.DepartmentsRead
-            .Where(d => d.ParentId == parentId)
+            .IgnoreQueryFilters()
+            .Where(d => d.ParentId == parentId && (includeDeleted || d.DeletedAt == null))
             .Select(d => new
             {
                 d.Id,
-                ChiefPositionId = d.DepartmentChiefPosition.PositionMatrixId,
+                ChiefPositionId = d.DepartmentChiefPosition != null
+                    ? d.DepartmentChiefPosition.PositionMatrixId
+                    : null,
                 d.Path,
                 d.Name,
                 d.ParentId,
@@ -57,7 +62,7 @@ public class GetDepartmentByParentIdHandler : ICommandHandler<List<GetDepartment
         return rows
             .Select(row => new GetDepartmentResponse(
                     row.Id.Value,
-                    row.ChiefPositionId.Value,
+                    row.ChiefPositionId?.Value,
                     row.Path.Value,
                     row.Name.Value,
                     row.ParentId?.Value,

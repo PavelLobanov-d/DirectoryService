@@ -30,6 +30,7 @@ export type GetPositionMatrixResponse = {
   name: string;
   path: string;
   parentId: string | null;
+  deletedAt: string | null;
   childsIds: string[];
 };
 
@@ -56,4 +57,5 @@ export type GetPositionsMatrixRequest = {
   sortDir?: string | null;
   page?: number | null;
   pageSize?: number | null;
+  isDeleted?: boolean | null;
 };

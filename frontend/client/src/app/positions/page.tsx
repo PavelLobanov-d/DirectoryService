@@ -1,18 +1,55 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Fragment, Suspense, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { BriefcaseBusiness, ChevronRight, Search } from "lucide-react";
+import { BriefcaseBusiness, ChevronRight, Search, Trash2 } from "lucide-react";
 import { PositionsApi } from "@/entities/positions/api";
 import type { GetPositionMatrixResponse } from "@/entities/positions/types";
 import CreatePositionDialog from "@/features/positions-manage/create-position-dialog";
 import { Input } from "@/shared/components/ui/input";
 
 export default function PositionsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          role="status"
+          className="mx-auto max-w-6xl py-10 text-sm text-muted-foreground"
+        >
+          Загружаем должности…
+        </div>
+      }
+    >
+      <PositionsPageContent />
+    </Suspense>
+  );
+}
+
+function PositionsPageContent() {
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const showDeleted = searchParams.get("isDeleted") === "true";
+
+  const updateShowDeleted = (isChecked: boolean) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (isChecked) {
+      params.set("isDeleted", "true");
+    } else {
+      params.delete("isDeleted");
+    }
+
+    const queryString = params.toString();
+    router.replace(queryString ? `${pathname}?${queryString}` : pathname, {
+      scroll: false,
+    });
+    setExpandedIds(new Set());
+  };
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -23,13 +60,14 @@ export default function PositionsPage() {
   }, [query]);
 
   const positionsQuery = useQuery({
-    queryKey: ["positions", "all"],
-    queryFn: PositionsApi.getAllPagged,
+    queryKey: ["positions", "all", showDeleted],
+    queryFn: () => PositionsApi.getAllPagged(showDeleted ? true : null),
     enabled: debouncedQuery.length === 0,
   });
   const searchQuery = useQuery({
-    queryKey: ["positions", "search", debouncedQuery],
-    queryFn: () => PositionsApi.searchTree(debouncedQuery),
+    queryKey: ["positions", "search", debouncedQuery, showDeleted],
+    queryFn: () =>
+      PositionsApi.searchTree(debouncedQuery, showDeleted ? true : null),
     enabled: debouncedQuery.length >= 2,
   });
   const positions = positionsQuery.data ?? [];
@@ -50,12 +88,15 @@ export default function PositionsPage() {
         ? positionsQuery.error.message
         : null;
 
-  const rootPositions = positions.filter((position) => !position.parentId);
+  const positionIds = new Set(positions.map((position) => position.id));
+  const rootPositions = positions.filter(
+    (position) => !position.parentId || !positionIds.has(position.parentId),
+  );
 
   const expandedIdsList = useMemo(() => Array.from(expandedIds), [expandedIds]);
   const childrenQueries = useQueries({
     queries: expandedIdsList.map((positionId) => ({
-      queryKey: ["positions", "children", positionId],
+      queryKey: ["positions", "children", positionId, showDeleted],
       queryFn: () => PositionsApi.getChildren(positionId),
     })),
   });
@@ -128,8 +169,16 @@ export default function PositionsPage() {
             />
           </button>
           <Link href={`/positions/${position.id}`} className="min-w-0 flex-1">
-            <span className="block truncate text-sm text-primary hover:underline">
-              {position.name}
+            <span className="flex items-center gap-1">
+              <span className="block min-w-0 truncate text-sm text-primary hover:underline">
+                {position.name}
+              </span>
+              {showDeleted && (
+                <Trash2
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground/60"
+                />
+              )}
             </span>
             <span className="block truncate text-xs text-muted-foreground">
               {position.path}
@@ -162,18 +211,29 @@ export default function PositionsPage() {
         </p>
       </header>
 
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative w-full sm:max-w-sm">
-          <Search
-            aria-hidden="true"
-            className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Поиск по названию"
-            className="pl-9"
-          />
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start">
+        <div className="flex w-full flex-col gap-2 sm:max-w-sm">
+          <div className="relative w-full">
+            <Search
+              aria-hidden="true"
+              className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Поиск по названию"
+              className="pl-9"
+            />
+          </div>
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={showDeleted}
+              onChange={(event) => updateShowDeleted(event.target.checked)}
+              className="accent-primary"
+            />
+            Показать удалённые
+          </label>
         </div>
         <CreatePositionDialog />
       </div>
@@ -231,9 +291,15 @@ export default function PositionsPage() {
                   <div className="min-w-0 flex-1">
                     <Link
                       href={`/positions/${position.id}`}
-                      className="block truncate text-sm text-primary hover:underline"
+                      className="flex items-center gap-1 truncate text-sm text-primary hover:underline"
                     >
-                      {position.name}
+                      <span className="truncate">{position.name}</span>
+                      {showDeleted && (
+                        <Trash2
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground/60"
+                        />
+                      )}
                     </Link>
                     <p className="truncate text-xs text-muted-foreground">
                       {position.ancestors

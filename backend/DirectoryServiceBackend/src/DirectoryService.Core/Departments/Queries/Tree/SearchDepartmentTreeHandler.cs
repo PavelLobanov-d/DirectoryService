@@ -43,13 +43,13 @@ public class SearchDepartmentTreeHandler
                     SELECT 1
                     FROM departments child
                     WHERE child.parentid = m.id
-                      AND (@includeDeleted OR child.deleted_at IS NULL)
+                      AND (@isDeleted IS TRUE OR child.deleted_at IS NULL)
                 ) AS haschildren,
                 (
                     SELECT count(*)::int
                     FROM departments child
                     WHERE child.parentid = m.id
-                      AND (@includeDeleted OR child.deleted_at IS NULL)
+                      AND (@isDeleted IS TRUE OR child.deleted_at IS NULL)
                 ) AS childrencount,
                 COALESCE((
                     SELECT jsonb_agg(
@@ -62,12 +62,12 @@ public class SearchDepartmentTreeHandler
                         ORDER BY nlevel(a.path)
                     )
                     FROM departments a
-                    WHERE (@includeDeleted OR a.deleted_at IS NULL)
+                    WHERE (@isDeleted IS TRUE OR a.deleted_at IS NULL)
                       AND a.path @> m.path
                       AND a.id <> m.id
                 ), '[]'::jsonb)::text AS ancestorsjson
             FROM departments m
-            WHERE (@includeDeleted OR m.deleted_at IS NULL)
+            WHERE (@isDeleted IS TRUE OR m.deleted_at IS NULL)
               AND lower(m.name) LIKE @pattern ESCAPE '\'
             ORDER BY nlevel(m.path), m.name, m.id
             LIMIT @limit;
@@ -84,7 +84,7 @@ public class SearchDepartmentTreeHandler
                 {
                     pattern,
                     limit = MAX_RESULTS,
-                    includeDeleted = command.IncludeDeleted,
+                    isDeleted = command.IsDeleted,
                 },
                 cancellationToken: cancellationToken))
             .ConfigureAwait(false);
@@ -118,3 +118,5 @@ public class SearchDepartmentTreeHandler
         public string AncestorsJson { get; set; } = "[]";
     }
 }
+
+

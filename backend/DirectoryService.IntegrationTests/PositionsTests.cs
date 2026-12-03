@@ -73,7 +73,12 @@ public sealed class PositionsTests : IntegrationTestBase
         Assert.True(await IsSoftDeletedAsync("positionsmatrix", "id", childId));
 
         HttpResponseMessage getResponse = await Client.GetAsync($"/positions/{childId}");
-        Assert.Equal(HttpStatusCode.NotFound, getResponse.StatusCode);
+        ApiEnvelope<GetPositionMatrixResponse> getEnvelope =
+            await ReadEnvelopeAsync<GetPositionMatrixResponse>(getResponse);
+
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        Assert.NotNull(getEnvelope.Result);
+        Assert.NotNull(getEnvelope.Result.DeletedAt);
 
         HttpResponseMessage listResponse = await Client.GetAsync("/positions");
         ApiEnvelope<PagedResult<GetPositionMatrixResponse>> listEnvelope =
@@ -82,6 +87,34 @@ public sealed class PositionsTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
         Assert.NotNull(listEnvelope.Result);
         Assert.DoesNotContain(listEnvelope.Result.Items, position => position.Id == childId);
+    }
+
+    [Fact]
+    public async Task RestorePosition_RestoresSoftDeletedPosition()
+    {
+        Guid rootId = await CreatePositionAsync("Director", "director");
+        Guid childId = await CreatePositionAsync("Manager", "manager", rootId);
+
+        HttpResponseMessage deleteResponse = await Client.DeleteAsync($"/positions/{childId}");
+        Assert.Equal(HttpStatusCode.OK, deleteResponse.StatusCode);
+
+        HttpResponseMessage restoreResponse =
+            await Client.PostAsync($"/positions/{childId}/restore", content: null);
+        ApiEnvelope<bool?> restoreEnvelope =
+            await ReadEnvelopeAsync<bool?>(restoreResponse);
+
+        Assert.Equal(HttpStatusCode.OK, restoreResponse.StatusCode);
+        Assert.False(restoreEnvelope.IsError);
+        Assert.True(restoreEnvelope.Result == true);
+        Assert.False(await IsSoftDeletedAsync("positionsmatrix", "id", childId));
+
+        HttpResponseMessage getResponse = await Client.GetAsync($"/positions/{childId}");
+        ApiEnvelope<GetPositionMatrixResponse> getEnvelope =
+            await ReadEnvelopeAsync<GetPositionMatrixResponse>(getResponse);
+
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        Assert.NotNull(getEnvelope.Result);
+        Assert.Null(getEnvelope.Result.DeletedAt);
     }
 
     [Fact]
@@ -130,6 +163,15 @@ public sealed class PositionsTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.NotNull(envelope.Result);
         Assert.Empty(envelope.Result);
+
+        HttpResponseMessage deletedResponse =
+            await Client.GetAsync("/positions/search?q=manager&isDeleted=true");
+        ApiEnvelope<List<PositionMatrixTreeSearchItemResponse>> deletedEnvelope =
+            await ReadEnvelopeAsync<List<PositionMatrixTreeSearchItemResponse>>(deletedResponse);
+
+        Assert.Equal(HttpStatusCode.OK, deletedResponse.StatusCode);
+        Assert.NotNull(deletedEnvelope.Result);
+        Assert.Equal(childId, Assert.Single(deletedEnvelope.Result).Id);
     }
 
     [Fact]
@@ -175,6 +217,48 @@ public sealed class PositionsTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.NotNull(envelope.Result);
         Assert.Empty(envelope.Result);
+    }
+
+    [Fact]
+    public async Task GetChildren_IncludesSoftDeletedChildrenWhenRequested()
+    {
+        Guid rootId = await CreatePositionAsync("Director", "director");
+        Guid activeChildId = await CreatePositionAsync("Active", "active", rootId);
+        Guid deletedChildId = await CreatePositionAsync("Deleted", "deleted", rootId);
+        Guid deletedGrandchildId =
+            await CreatePositionAsync("Deleted Grandchild", "deletedgrandchild", activeChildId);
+
+        HttpResponseMessage deleteChildResponse =
+            await Client.DeleteAsync($"/positions/{deletedChildId}");
+        Assert.Equal(HttpStatusCode.OK, deleteChildResponse.StatusCode);
+
+        HttpResponseMessage deleteGrandchildResponse =
+            await Client.DeleteAsync($"/positions/{deletedGrandchildId}");
+        Assert.Equal(HttpStatusCode.OK, deleteGrandchildResponse.StatusCode);
+
+        HttpResponseMessage response =
+            await Client.GetAsync($"/positions/{rootId}/children?includeDeleted=true");
+        ApiEnvelope<List<GetPositionMatrixResponse>> envelope =
+            await ReadEnvelopeAsync<List<GetPositionMatrixResponse>>(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(envelope.Result);
+        Assert.Equal(2, envelope.Result.Count);
+        Assert.Contains(envelope.Result, child => child.Id == activeChildId);
+        Assert.Contains(envelope.Result, child => child.Id == deletedChildId);
+
+        GetPositionMatrixResponse activeChild =
+            Assert.Single(envelope.Result, child => child.Id == activeChildId);
+        Assert.Contains(deletedGrandchildId, activeChild.ChildsIds);
+
+        HttpResponseMessage defaultResponse =
+            await Client.GetAsync($"/positions/{activeChildId}/children");
+        ApiEnvelope<List<GetPositionMatrixResponse>> defaultEnvelope =
+            await ReadEnvelopeAsync<List<GetPositionMatrixResponse>>(defaultResponse);
+
+        Assert.Equal(HttpStatusCode.OK, defaultResponse.StatusCode);
+        Assert.NotNull(defaultEnvelope.Result);
+        Assert.Empty(defaultEnvelope.Result);
     }
 
     [Fact]

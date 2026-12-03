@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Fragment, Suspense, useEffect, useMemo, useState } from "react";
 import {
   Building2,
   ChevronRight,
@@ -16,9 +17,45 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import CreateDepartmentDialog from "@/features/departments-manage/create-department-dialog";
 
 export default function DepartmentsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          role="status"
+          className="mx-auto max-w-6xl py-10 text-sm text-muted-foreground"
+        >
+          Загружаем департаменты…
+        </div>
+      }
+    >
+      <DepartmentsPageContent />
+    </Suspense>
+  );
+}
+
+function DepartmentsPageContent() {
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const showDeleted = searchParams.get("isDeleted") === "true";
+
+  const updateShowDeleted = (isChecked: boolean) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (isChecked) {
+      params.set("isDeleted", "true");
+    } else {
+      params.delete("isDeleted");
+    }
+
+    const queryString = params.toString();
+    router.replace(queryString ? `${pathname}?${queryString}` : pathname, {
+      scroll: false,
+    });
+    setExpandedIds(new Set());
+  };
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -29,14 +66,14 @@ export default function DepartmentsPage() {
   }, [query]);
 
   const treeQuery = useQuery({
-    queryKey: ["departments", "tree", true],
-    queryFn: () => DepartmentsApi.getTree(true),
+    queryKey: ["departments", "tree", showDeleted],
+    queryFn: () => DepartmentsApi.getTree(showDeleted),
     enabled: debouncedQuery.length === 0,
   });
 
   const searchQuery = useQuery({
-    queryKey: ["departments", "search", debouncedQuery, true],
-    queryFn: () => DepartmentsApi.searchTree(debouncedQuery, true),
+    queryKey: ["departments", "search", debouncedQuery, showDeleted],
+    queryFn: () => DepartmentsApi.searchTree(debouncedQuery, showDeleted),
     enabled: debouncedQuery.length >= 2,
   });
 
@@ -47,8 +84,8 @@ export default function DepartmentsPage() {
 
   const childrenQueries = useQueries({
     queries: expandedDepartmentIds.map((departmentId) => ({
-      queryKey: ["departments", "children", departmentId, true],
-      queryFn: () => DepartmentsApi.getChildren(departmentId, true),
+      queryKey: ["departments", "children", departmentId, showDeleted],
+      queryFn: () => DepartmentsApi.getChildren(departmentId, showDeleted),
     })),
   });
 
@@ -188,18 +225,29 @@ export default function DepartmentsPage() {
         </p>
       </header>
 
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row">
-        <div className="relative w-full sm:max-w-sm">
-          <Search
-            aria-hidden="true"
-            className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Поиск по названию"
-            className="pl-9"
-          />
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start">
+        <div className="flex w-full flex-col gap-2 sm:max-w-sm">
+          <div className="relative w-full">
+            <Search
+              aria-hidden="true"
+              className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Поиск по названию"
+              className="pl-9"
+            />
+          </div>
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={showDeleted}
+              onChange={(event) => updateShowDeleted(event.target.checked)}
+              className="accent-primary"
+            />
+            Показать удалённые
+          </label>
         </div>
         <CreateDepartmentDialog />
       </div>

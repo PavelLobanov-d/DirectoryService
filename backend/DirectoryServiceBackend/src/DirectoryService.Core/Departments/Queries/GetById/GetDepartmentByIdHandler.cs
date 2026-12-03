@@ -25,11 +25,14 @@ public class GetDepartmentByIdHandler : ICommandHandler<GetDepartmentResponse?, 
         var departmentId = new DepartmentId(command.DepartmentId);
 
         var row = await _readDbContext.DepartmentsRead
+            .IgnoreQueryFilters()
             .Where(d => d.Id == departmentId)
             .Select(d => new
             {
                 d.Id,
-                ChiefPositionId = d.DepartmentChiefPosition.PositionMatrixId,
+                ChiefPositionId = d.DepartmentChiefPosition != null
+                    ? d.DepartmentChiefPosition.PositionMatrixId
+                    : null,
                 d.Path,
                 d.Name,
                 d.ParentId,
@@ -50,7 +53,7 @@ public class GetDepartmentByIdHandler : ICommandHandler<GetDepartmentResponse?, 
 
         return new GetDepartmentResponse(
             row.Id.Value,
-            row.ChiefPositionId.Value,
+            row.ChiefPositionId?.Value,
             row.Path.Value,
             row.Name.Value,
             row.ParentId?.Value,

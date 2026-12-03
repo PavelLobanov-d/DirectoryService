@@ -27,6 +27,7 @@ public class PositionMatrixGetByIdHandler : ICommandHandler<GetPositionMatrixRes
         var positionId = new PositionMatrixId(command.PositionMatrixId);
 
         var row = await _readDbContext.PositionsRead
+            .IgnoreQueryFilters()
             .Where(p => p.Id == positionId)
             .Select(p => new
             {
@@ -34,6 +35,8 @@ public class PositionMatrixGetByIdHandler : ICommandHandler<GetPositionMatrixRes
                 p.Name,
                 p.Path,
                 p.ParentId,
+                p.DeletedAt,
+                p.UpdatedAt,
                 ChildsIds = p.Childs.Select(c => c.Id).ToList(),
             })
             .FirstOrDefaultAsync(cancellationToken)
@@ -50,6 +53,8 @@ public class PositionMatrixGetByIdHandler : ICommandHandler<GetPositionMatrixRes
             row.Name.Value,
             row.Path.Value,
             row.ParentId?.Value,
+            row.DeletedAt,
+            row.UpdatedAt,
             row.ChildsIds.Select(c => c.Value).ToList());
     }
 }

@@ -60,6 +60,19 @@ export const DepartmentsApi = {
     }
   },
 
+  restoreDepartment: async (departmentId: string): Promise<void> => {
+    const response = await apiClient.post<ApiEnvelope<boolean>>(
+      `/departments/${departmentId}/restore`,
+    );
+
+    if (response.data.isError || response.data.result !== true) {
+      throw new Error(
+        response.data.errors?.[0]?.message ??
+          "Не удалось восстановить департамент",
+      );
+    }
+  },
+
   changeParent: async (
     departmentId: string,
     parent: ChangeDepartmentParentDto,
@@ -151,9 +164,9 @@ export const DepartmentsApi = {
   },
 
   getTree: async (
-    includeDeleted = false,
+    isDeleted = false,
   ): Promise<DepartmentTreeItemResponse[]> => {
-    const query = includeDeleted ? "?includeDeleted=true" : "";
+    const query = isDeleted ? "?isDeleted=true" : "";
     const response =
       await apiClient.get<ApiEnvelope<DepartmentTreeItemResponse[]>>(
         `/departments/tree${query}`,
@@ -192,11 +205,11 @@ export const DepartmentsApi = {
 
   searchTree: async (
     query: string,
-    includeDeleted = false,
+    isDeleted = false,
   ): Promise<DepartmentTreeSearchItemResponse[]> => {
     const params = new URLSearchParams({ q: query });
-    if (includeDeleted) {
-      params.set("includeDeleted", "true");
+    if (isDeleted) {
+      params.set("isDeleted", "true");
     }
     const response = await apiClient.get<
       ApiEnvelope<DepartmentTreeSearchItemResponse[]>

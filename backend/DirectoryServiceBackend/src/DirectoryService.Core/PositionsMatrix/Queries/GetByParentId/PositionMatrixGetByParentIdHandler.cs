@@ -30,7 +30,6 @@ public class PositionMatrixGetByParentIdHandler
                 SELECT 1
                 FROM positionsmatrix parent
                 WHERE parent.id = @parentId
-                  AND parent.deleted_at IS NULL
             );
 
             SELECT
@@ -38,15 +37,17 @@ public class PositionMatrixGetByParentIdHandler
                 child.name,
                 child.path::text AS path,
                 child.parentid,
+                child.deleted_at AS deletedat,
+                child.updated_at AS updatedat,
                 ARRAY(
                     SELECT grandchild.id
                     FROM positionsmatrix grandchild
                     WHERE grandchild.parentid = child.id
-                      AND grandchild.deleted_at IS NULL
+                      AND (@includeDeleted IS TRUE OR grandchild.deleted_at IS NULL)
                     ORDER BY grandchild.name, grandchild.id
                 ) AS childsids
             FROM positionsmatrix child
-            WHERE child.deleted_at IS NULL
+            WHERE (@includeDeleted IS TRUE OR child.deleted_at IS NULL)
               AND child.parentid = @parentId
             ORDER BY child.name, child.id;
             """;
@@ -58,7 +59,7 @@ public class PositionMatrixGetByParentIdHandler
         using SqlMapper.GridReader grid = await connection
             .QueryMultipleAsync(new CommandDefinition(
                 sql,
-                new { parentId = command.ParentPositionMatrixId },
+                new { parentId = command.ParentPositionMatrixId, includeDeleted = command.IncludeDeleted },
                 cancellationToken: cancellationToken))
             .ConfigureAwait(false);
 
@@ -81,6 +82,8 @@ public class PositionMatrixGetByParentIdHandler
                 row.Name,
                 row.Path,
                 row.ParentId,
+                row.DeletedAt,
+                row.UpdatedAt,
                 row.ChildsIds.ToList()))
             .ToList();
     }
@@ -91,6 +94,8 @@ public class PositionMatrixGetByParentIdHandler
         public string Name { get; set; } = null!;
         public string Path { get; set; } = null!;
         public Guid? ParentId { get; set; }
+        public DateTime? DeletedAt { get; set; }
+        public DateTime? UpdatedAt { get; set; }
         public Guid[] ChildsIds { get; set; } = [];
     }
 }
