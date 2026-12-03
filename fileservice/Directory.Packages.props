@@ -32,6 +32,7 @@
     <PackageVersion Include="Microsoft.Extensions.Configuration.FileExtensions" Version="9.0.20" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="9.0.20" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="9.0.20" />
+    <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="9.0.20" />
     <!-- Фиксируем совместимую версию для генератора кода .NET 10 -->
     <PackageVersion Include="Microsoft.IdentityModel" Version="7.0.0" />
     <!-- <PackageVersion Include="Microsoft.OpenApi" Version="3.10.2" /> -->

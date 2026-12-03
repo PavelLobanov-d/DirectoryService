@@ -11,7 +11,7 @@ public static class DependencyInjection
         return services
             .AddSharedSerilog(configuration, "FileService")
             .AddSharedWebDefaults()
-            .AddCore()
+            .AddCore(configuration)
             .AddInfrastructure(configuration);
     }
 }

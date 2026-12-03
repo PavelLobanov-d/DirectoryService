@@ -1,7 +1,9 @@
+using FileService.Core.MediaAssets;
 using FileService.Infrastructure.Postgres.Database;
+using FileService.Infrastructure.Postgres.Repositories;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Shared.Framework.Data;
 
 namespace FileService.Infrastructure.Postgres;
 
@@ -12,8 +14,15 @@ public static class DependencyInjection
         string? connectionString = configuration.GetConnectionString("FileService");
 
         if (string.IsNullOrWhiteSpace(connectionString))
-            throw new InvalidOperationException("Connection string 'FileService' is not configured.");
+            throw new InvalidOperationException("Строка подключения 'FileService' не настроена.");
 
-        return services.AddSingleton<IDbConnectionFactory>(_ => new NpgsqlConnectionFactory(connectionString));
+        services.AddDbContext<FileServiceDbContext>(options =>
+            options.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history")));
+
+        services.AddScoped<IMediaAssetsRepository, MediaAssetsRepository>();
+
+        return services;
     }
 }

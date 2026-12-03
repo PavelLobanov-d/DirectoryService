@@ -1,4 +1,6 @@
-﻿using FileService.WEB.Configurations;
+﻿using FileService.Infrastructure.Postgres.Database;
+using FileService.WEB.Configurations;
+using Microsoft.EntityFrameworkCore;
 using Serilog;
 using Shared.Framework.Hosting;
 using Shared.Framework.Middlewares;
@@ -15,6 +17,13 @@ try
     builder.Services.AddProgramDependencies(builder.Configuration);
 
     var app = builder.Build();
+
+    if (!app.Environment.IsEnvironment("Testing"))
+    {
+        using IServiceScope scope = app.Services.CreateScope();
+        FileServiceDbContext dbContext = scope.ServiceProvider.GetRequiredService<FileServiceDbContext>();
+        await dbContext.Database.MigrateAsync().ConfigureAwait(false);
+    }
 
     app.UseSharedSerilogRequestLogging();
     app.UseExceptionMiddleware();
