@@ -32,6 +32,17 @@ public static class FileErrors
             "media.download.not_ready",
             $"Файл в статусе {status} нельзя скачать.");
 
+    public static Error InvalidTarget() =>
+        Error.Validation(
+            "media.target.invalid",
+            "Тип и идентификатор целевой сущности обязательны.",
+            "target");
+
+    public static Error CancelStatusConflict(MediaStatus status) =>
+        Error.Conflict(
+            "media.cancel.status_conflict",
+            $"Отмена загрузки недоступна в статусе {status}.");
+
     public static Error ChecksumUnavailable() =>
         Error.Failure(
             "media.completion.checksum_unavailable",

@@ -37,11 +37,14 @@ public sealed class GetMediaFileHandlerTests
         Assert.Equal(_storage.DownloadUrl.ExpiresAtUtc, response.ExpiresAtUtc);
         Assert.Equal(asset.Storage!.ContentType.Value, response.ContentType);
         Assert.Equal(asset.Storage.Size.Value, response.SizeBytes);
+        Assert.Equal("UserAvatar", response.Purpose);
+        Assert.Equal(asset.TargetEntityType, response.TargetEntityType);
+        Assert.Equal(asset.TargetEntityId, response.TargetEntityId);
         Assert.Equal(1, _storage.DownloadUrlCalls);
     }
 
     [Fact]
-    public async Task ExecuteAsync_DoesNotIssueUrlForPendingAsset()
+    public async Task ExecuteAsync_ReturnsMetadataWithoutUrlForPendingAsset()
     {
         MediaAsset asset = CreateAsset(temporary: true);
         _repository.Asset = asset;
@@ -52,8 +55,15 @@ public sealed class GetMediaFileHandlerTests
             new GetMediaFileQuery(asset.Id.Value),
             CancellationToken.None);
 
-        Assert.True(result.IsFailure);
-        Assert.Equal("media.download.not_ready", result.Error.First().Code);
+        Assert.True(result.IsSuccess);
+
+        MediaFileResponse response = result.Value;
+
+        Assert.Equal("PendingUpload", response.Status);
+        Assert.Equal("UserAvatar", response.Purpose);
+        Assert.Null(response.DownloadUrl);
+        Assert.Null(response.Method);
+        Assert.Null(response.ExpiresAtUtc);
         Assert.Equal(0, _storage.DownloadUrlCalls);
     }
 

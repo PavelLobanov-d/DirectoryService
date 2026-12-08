@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Amazon.Runtime;
+using Amazon.S3;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using FileService.Infrastructure.Postgres.Database;
@@ -32,6 +34,7 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
     private IContainer _postgres = null!;
     private WebApplicationFactory<Program> _factory = null!;
     private HttpClient _apiClient = null!;
+    private IAmazonS3 _s3Client = null!;
 
     public async Task InitializeAsync()
     {
@@ -59,6 +62,16 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
 
         _apiClient = _factory.CreateClient();
 
+        _s3Client = new AmazonS3Client(
+            new BasicAWSCredentials(MinioAccessKey, MinioSecretKey),
+            new AmazonS3Config
+            {
+                ServiceURL = minioEndpoint,
+                AuthenticationRegion = "us-east-1",
+                ForcePathStyle = true,
+                UseHttp = true,
+            });
+
         using IServiceScope scope = _factory.Services.CreateScope();
         FileServiceDbContext dbContext = scope.ServiceProvider.GetRequiredService<FileServiceDbContext>();
         await dbContext.Database.MigrateAsync();
@@ -68,6 +81,7 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
     {
         _storageClient.Dispose();
         _apiClient.Dispose();
+        _s3Client.Dispose();
         await _factory.DisposeAsync();
         await _postgres.DisposeAsync();
         await _minio.DisposeAsync();
@@ -107,6 +121,11 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
 
         Assert.Equal("GET", fileResult.GetProperty("method").GetString());
         Assert.Equal(payload.Length, fileResult.GetProperty("sizeBytes").GetInt64());
+        Assert.Equal("Attachment", fileResult.GetProperty("purpose").GetString());
+        Assert.True(fileResult.GetProperty("isTemporary").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, fileResult.GetProperty("targetEntityType").ValueKind);
+        Assert.Equal(JsonValueKind.Null, fileResult.GetProperty("targetEntityId").ValueKind);
+        Assert.False(string.IsNullOrWhiteSpace(fileResult.GetProperty("createdAtUtc").GetString()));
 
         byte[] downloaded = await _storageClient.GetByteArrayAsync(downloadUrl);
 
@@ -153,14 +172,153 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetFile_DoesNotIssueUrlBeforeCompletion()
+    public async Task GetFile_ReturnsMetadataWithoutUrlBeforeCompletion()
     {
         UploadTicket ticket = await InitiateUploadAsync(32);
 
         using ApiResponse file = await GetAsync($"/api/files/{ticket.FileId}");
 
-        Assert.Equal(HttpStatusCode.Conflict, file.Status);
-        Assert.Equal("media.download.not_ready", FirstErrorCode(file.Body));
+        Assert.Equal(HttpStatusCode.OK, file.Status);
+
+        JsonElement result = file.Body.GetProperty("result");
+
+        Assert.Equal("PendingUpload", result.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("downloadUrl").ValueKind);
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("method").ValueKind);
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("expiresAtUtc").ValueKind);
+    }
+
+    [Fact]
+    public async Task CancelPendingUpload_BeforeUpload_DeletesAsset()
+    {
+        UploadTicket ticket = await InitiateUploadAsync(32);
+
+        using ApiResponse cancel = await CancelAsync(ticket.FileId);
+
+        Assert.Equal(HttpStatusCode.OK, cancel.Status);
+        Assert.Equal("Deleted", cancel.Body.GetProperty("result").GetProperty("status").GetString());
+
+        using ApiResponse file = await GetAsync($"/api/files/{ticket.FileId}");
+
+        Assert.Equal(HttpStatusCode.NotFound, file.Status);
+        Assert.Equal("media.not_found", FirstErrorCode(file.Body));
+    }
+
+    [Fact]
+    public async Task CancelUpload_AfterUpload_CleansObjectAndDeletesAsset()
+    {
+        byte[] payload = Encoding.UTF8.GetBytes("cancel after upload");
+
+        UploadTicket ticket = await InitiateUploadAsync(payload.Length);
+        await UploadAsync(ticket, payload, ticket.Headers["Content-Type"]);
+
+        (string bucket, string key) = ParseStorageLocation(ticket.UploadUrl);
+
+        Assert.True(await ObjectExistsAsync(bucket, key));
+
+        using ApiResponse cancel = await CancelAsync(ticket.FileId);
+
+        Assert.Equal(HttpStatusCode.OK, cancel.Status);
+        Assert.Equal("Deleted", cancel.Body.GetProperty("result").GetProperty("status").GetString());
+        Assert.False(await ObjectExistsAsync(bucket, key));
+
+        using ApiResponse file = await GetAsync($"/api/files/{ticket.FileId}");
+
+        Assert.Equal(HttpStatusCode.NotFound, file.Status);
+    }
+
+    [Fact]
+    public async Task DeleteReadyFile_CleansObjectAndIsIdempotent()
+    {
+        byte[] payload = Encoding.UTF8.GetBytes("delete ready file");
+
+        UploadTicket ticket = await UploadAndCompleteAsync(payload);
+        (string bucket, string key) = ParseStorageLocation(ticket.UploadUrl);
+
+        Assert.True(await ObjectExistsAsync(bucket, key));
+
+        using ApiResponse first = await DeleteAsync(ticket.FileId);
+
+        Assert.Equal(HttpStatusCode.OK, first.Status);
+        Assert.Equal("Deleted", first.Body.GetProperty("result").GetProperty("status").GetString());
+        Assert.False(await ObjectExistsAsync(bucket, key));
+
+        using ApiResponse second = await DeleteAsync(ticket.FileId);
+
+        Assert.Equal(HttpStatusCode.OK, second.Status);
+        Assert.Equal("Deleted", second.Body.GetProperty("result").GetProperty("status").GetString());
+
+        using ApiResponse file = await GetAsync($"/api/files/{ticket.FileId}");
+
+        Assert.Equal(HttpStatusCode.NotFound, file.Status);
+    }
+
+    [Fact]
+    public async Task ListByTarget_ReturnsOnlyReadyFilesWithUrl()
+    {
+        Guid targetId = Guid.CreateVersion7();
+        byte[] payload = Encoding.UTF8.GetBytes("target file");
+
+        UploadTicket ready = await UploadAndCompleteAsync(
+            payload,
+            targetEntityId: targetId,
+            targetEntityType: "course",
+            isTemporary: false);
+
+        await InitiateUploadAsync(
+            payload.Length,
+            targetEntityId: targetId,
+            targetEntityType: "course",
+            isTemporary: false);
+
+        using ApiResponse list = await GetAsync(
+            $"/api/files?targetEntityType=course&targetEntityId={targetId}");
+
+        Assert.Equal(HttpStatusCode.OK, list.Status);
+
+        JsonElement items = list.Body.GetProperty("result");
+
+        Assert.Equal(JsonValueKind.Array, items.ValueKind);
+        Assert.Equal(1, items.GetArrayLength());
+
+        JsonElement item = items[0];
+
+        Assert.Equal(ready.FileId, item.GetProperty("fileId").GetGuid());
+        Assert.Equal("Ready", item.GetProperty("status").GetString());
+        Assert.Equal("course", item.GetProperty("targetEntityType").GetString());
+        Assert.Equal(targetId, item.GetProperty("targetEntityId").GetGuid());
+        Assert.False(item.GetProperty("isTemporary").GetBoolean());
+        Assert.False(string.IsNullOrWhiteSpace(item.GetProperty("downloadUrl").GetString()));
+    }
+
+    [Fact]
+    public async Task ListByTarget_ExcludesDeletedFiles()
+    {
+        Guid targetId = Guid.CreateVersion7();
+        byte[] payload = Encoding.UTF8.GetBytes("deleted from list");
+
+        UploadTicket ticket = await UploadAndCompleteAsync(
+            payload,
+            targetEntityId: targetId,
+            targetEntityType: "course",
+            isTemporary: false);
+
+        await DeleteAsync(ticket.FileId);
+
+        using ApiResponse list = await GetAsync(
+            $"/api/files?targetEntityType=course&targetEntityId={targetId}");
+
+        Assert.Equal(HttpStatusCode.OK, list.Status);
+        Assert.Equal(0, list.Body.GetProperty("result").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task ListByTarget_RequiresBothParameters()
+    {
+        using ApiResponse list = await GetAsync("/api/files?targetEntityType=course");
+
+        Assert.Equal(HttpStatusCode.BadRequest, list.Status);
+        Assert.Equal("media.target.invalid", FirstErrorCode(list.Body));
     }
 
     [Fact]
@@ -172,7 +330,11 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
         Assert.Equal("media.not_found", FirstErrorCode(completion.Body));
     }
 
-    private async Task<UploadTicket> InitiateUploadAsync(long sizeBytes)
+    private async Task<UploadTicket> InitiateUploadAsync(
+        long sizeBytes,
+        Guid? targetEntityId = null,
+        string? targetEntityType = null,
+        bool isTemporary = true)
     {
         var request = new
         {
@@ -181,7 +343,9 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
             sizeBytes,
             purpose = "Attachment",
             uploadedBy = Guid.CreateVersion7(),
-            isTemporary = true,
+            targetEntityType,
+            targetEntityId,
+            isTemporary,
         };
 
         using HttpResponseMessage response = await _apiClient
@@ -200,6 +364,27 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
             result.GetProperty("uploadUrl").GetString()!,
             result.GetProperty("method").GetString()!,
             ReadHeaders(result.GetProperty("headers")));
+    }
+
+    private async Task<UploadTicket> UploadAndCompleteAsync(
+        byte[] payload,
+        Guid? targetEntityId = null,
+        string? targetEntityType = null,
+        bool isTemporary = true)
+    {
+        UploadTicket ticket = await InitiateUploadAsync(
+            payload.Length,
+            targetEntityId,
+            targetEntityType,
+            isTemporary);
+
+        await UploadAsync(ticket, payload, ticket.Headers["Content-Type"]);
+
+        using ApiResponse completion = await CompleteAsync(ticket.FileId);
+
+        Assert.Equal(HttpStatusCode.OK, completion.Status);
+
+        return ticket;
     }
 
     private async Task UploadAsync(UploadTicket ticket, byte[] payload, string contentType)
@@ -221,6 +406,45 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
             .PostAsync($"/api/files/{fileId}/complete", content: null);
 
         return await ReadAsync(response);
+    }
+
+    private async Task<ApiResponse> CancelAsync(Guid fileId)
+    {
+        using HttpResponseMessage response = await _apiClient
+            .PostAsync($"/api/files/{fileId}/cancel", content: null);
+
+        return await ReadAsync(response);
+    }
+
+    private async Task<ApiResponse> DeleteAsync(Guid fileId)
+    {
+        using HttpResponseMessage response = await _apiClient
+            .DeleteAsync($"/api/files/{fileId}");
+
+        return await ReadAsync(response);
+    }
+
+    private async Task<bool> ObjectExistsAsync(string bucket, string key)
+    {
+        try
+        {
+            await _s3Client.GetObjectMetadataAsync(bucket, key);
+            return true;
+        }
+        catch (AmazonS3Exception exception) when (exception.StatusCode == HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+    }
+
+    private static (string Bucket, string Key) ParseStorageLocation(string uploadUrl)
+    {
+        string path = new Uri(uploadUrl).AbsolutePath.TrimStart('/');
+        int separator = path.IndexOf('/');
+
+        Assert.True(separator > 0, $"Unexpected storage URL: {uploadUrl}");
+
+        return (path[..separator], path[(separator + 1)..]);
     }
 
     private async Task<ApiResponse> GetAsync(string path)

@@ -24,6 +24,10 @@ internal sealed class FakeObjectStorage : IObjectStorage
 
     public string ContentSha256 { get; set; } = new('a', ContentChecksum.Length);
 
+    public Error? DeleteError { get; set; }
+
+    public List<DeletedObject> DeletedObjects { get; } = [];
+
     public UploadRequest? LastUploadRequest { get; private set; }
 
     public int UploadUrlCalls { get; private set; }
@@ -91,8 +95,17 @@ internal sealed class FakeObjectStorage : IObjectStorage
     public Task<UnitResult<Error>> DeleteObjectAsync(
         BucketName bucketName,
         StorageKey key,
-        CancellationToken cancellationToken = default) =>
-        Task.FromResult(UnitResult.Success<Error>());
+        CancellationToken cancellationToken = default)
+    {
+        if (DeleteError is not null)
+            return Task.FromResult(UnitResult.Failure(DeleteError));
+
+        DeletedObjects.Add(new DeletedObject(bucketName, key));
+
+        return Task.FromResult(UnitResult.Success<Error>());
+    }
+
+    internal sealed record DeletedObject(BucketName Bucket, StorageKey Key);
 
     internal sealed record UploadRequest(
         BucketName Bucket,

@@ -10,8 +10,6 @@ namespace FileService.Core.MediaAssets.Get;
 
 public sealed class GetMediaFileHandler : ICommandHandler<MediaFileResponse, GetMediaFileQuery>
 {
-    private const string DownloadMethod = "GET";
-
     private readonly IMediaAssetsRepository _repository;
     private readonly IStorageBucketResolver _bucketResolver;
     private readonly IObjectStorage _objectStorage;
@@ -48,7 +46,7 @@ public sealed class GetMediaFileHandler : ICommandHandler<MediaFileResponse, Get
             return FileErrors.AssetNotFound(query.FileId).ToErrors();
 
         if (asset.Status != MediaStatus.Ready || asset.Storage is null)
-            return FileErrors.DownloadNotReady(asset.Status).ToErrors();
+            return MediaFileResponseFactory.Create(asset, downloadUrl: null);
 
         Result<BucketName, Error> bucketResult = _bucketResolver.Resolve(asset.Purpose);
         if (bucketResult.IsFailure)
@@ -63,16 +61,6 @@ public sealed class GetMediaFileHandler : ICommandHandler<MediaFileResponse, Get
         if (downloadUrlResult.IsFailure)
             return downloadUrlResult.Error.ToErrors();
 
-        PresignedUrl downloadUrl = downloadUrlResult.Value;
-
-        return new MediaFileResponse(
-            asset.Id.Value,
-            asset.OriginalFileName.Value,
-            asset.Status.ToString(),
-            asset.Storage.ContentType.Value,
-            asset.Storage.Size.Value,
-            downloadUrl.Url,
-            DownloadMethod,
-            downloadUrl.ExpiresAtUtc);
+        return MediaFileResponseFactory.Create(asset, downloadUrlResult.Value);
     }
 }

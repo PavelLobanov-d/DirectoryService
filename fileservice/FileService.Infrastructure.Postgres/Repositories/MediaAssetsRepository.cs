@@ -50,6 +50,30 @@ internal sealed class MediaAssetsRepository : IMediaAssetsRepository
         }
     }
 
+    public async Task<Result<IReadOnlyList<MediaAsset>, Error>> GetReadyByTargetAsync(
+        string targetEntityType,
+        Guid targetEntityId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            List<MediaAsset> assets = await _dbContext.MediaAssets
+                .Include(item => item.Storage)
+                .Where(item => item.Status == MediaStatus.Ready &&
+                               item.TargetEntityType == targetEntityType &&
+                               item.TargetEntityId == targetEntityId)
+                .OrderByDescending(item => item.CreatedAt)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            return assets;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or DbUpdateException)
+        {
+            return Error.Failure("media.repository.list_failed", "Не удалось загрузить список медиафайлов.");
+        }
+    }
+
     public async Task<UnitResult<Error>> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         try

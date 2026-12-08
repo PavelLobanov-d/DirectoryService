@@ -123,9 +123,9 @@ Presigned URL подписывает `Content-Type`. Загрузка с дру�
 }
 ```
 
-`GET /api/files/{fileId}` возвращает свежий presigned GET URL только для статуса `Ready`. Для других статусов URL не выдаётся.
+`GET /api/files/{fileId}` возвращает metadata и свежий presigned GET URL. Поле `downloadUrl` заполняется только для статуса `Ready`.
 
-Completion читает метаданные объекта. Размер и content type должны совпасть с заявкой. Actual size, content type, ETag, SHA-256 checksum и storage key сохраняются в `MediaStorageObject`.
+Completion читает метаданные объекта. Размер и content type должны совпасть с заявкой. Фактические size, content type, ETag, SHA-256 checksum и storage key сохраняются в `MediaStorageObject`.
 
 Ошибки возвращаются через `Result`/`Error` и единый envelope.
 
@@ -136,11 +136,24 @@ Completion читает метаданные объекта. Размер и con
 | 404 | `media.completion.upload_not_found` | объекта нет в хранилище |
 | 409 | `media.completion.already_completed` | повторный completion |
 | 409 | `media.completion.status_conflict` | статус не допускает completion |
-| 409 | `media.download.not_ready` | asset ещё не готов |
+| 409 | `media.cancel.status_conflict` | нельзя отменить в текущем статусе |
+| 400 | `media.target.invalid` | не передан тип или id целевой сущности |
 | 400 | `media.storage.size_mismatch` | фактический размер не совпал |
 | 400 | `media.storage.content_type_mismatch` | фактический тип не совпал |
 
 Completion не принимает байты файла и не доверяет клиенту. Он проверяет объект по server-side ключу.
+
+## Просмотр и управление
+
+`GET /api/files/{fileId}` возвращает назначение, статус, target entity, размер, тип и дату создания. Поле `downloadUrl` заполняется только для `Ready`. Для `PendingUpload`, `Uploading`, `Failed` и `Expired` URL равен `null`. Удалённый asset возвращает `404`.
+
+`GET /api/files?targetEntityType=course&targetEntityId=<guid>` возвращает готовые файлы целевой сущности. Фильтр использует `target_entity_type` и `target_entity_id`. Внешняя таблица не нужна: File Service не зависит от DirectoryService. Список отсортирован по `created_at` по убыванию.
+
+`POST /api/files/{fileId}/cancel` отменяет незавершённую загрузку. Допустимые статусы: `PendingUpload`, `Uploading`, `Failed`, `Expired`. Сервис пытается удалить объект из storage. Ошибка storage не отменяет soft-delete. Повторный вызов идемпотентен.
+
+`DELETE /api/files/{fileId}` удаляет готовый файл. Сервис ставит статус `Deleted` и заполняет `deleted_at`. Объект в storage удаляется best-effort. Отсутствие объекта не ошибка. Повторный `DELETE` возвращает успех.
+
+`MediaStorageObject` и запись asset-а сохраняются. Это сохраняет audit и lifecycle.
 
 ## Готовность
 
@@ -165,7 +178,7 @@ dotnet test FileService.UnitTests
 dotnet test FileService.IntegrationTests
 ```
 
-Интеграционные тесты требуют Docker. Testcontainers поднимает MinIO и Postgres. Тесты проверяют storage flow и полный API flow: инициацию, загрузку по presigned URL, completion, чтение metadata и скачивание.
+Интеграционные тесты требуют Docker. Testcontainers поднимает MinIO и Postgres. Тесты проверяют storage flow и полный API flow: инициацию, загрузку по presigned URL, completion, чтение metadata, список по target entity, отмену, удаление и скачивание.
 
 Для локального запуска задайте `S3Options__AccessKey` и `S3Options__SecretKey`. В Docker их передаёт compose из `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD`.
 

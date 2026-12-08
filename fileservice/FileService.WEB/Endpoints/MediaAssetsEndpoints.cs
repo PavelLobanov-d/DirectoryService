@@ -1,5 +1,6 @@
 using CSharpFunctionalExtensions;
 using FileService.Core.MediaAssets.Get;
+using FileService.Core.MediaAssets.Lifecycle;
 using FileService.Core.MediaAssets.Upload;
 using FileService.Domain.MediaAssets;
 using FileService.WEB.Contracts;
@@ -35,11 +36,28 @@ public static class MediaAssetsEndpoints
             .Produces<Envelope>(StatusCodes.Status409Conflict)
             .Produces<Envelope>(StatusCodes.Status500InternalServerError);
 
+        group.MapGet("", ListFilesAsync)
+            .WithName("ListFilesByTarget")
+            .Produces<Envelope>(StatusCodes.Status400BadRequest)
+            .Produces<Envelope>(StatusCodes.Status500InternalServerError);
+
         group.MapGet("/{fileId:guid}", GetFileAsync)
             .WithName("GetFile")
             .Produces<Envelope>(StatusCodes.Status400BadRequest)
             .Produces<Envelope>(StatusCodes.Status404NotFound)
+            .Produces<Envelope>(StatusCodes.Status500InternalServerError);
+
+        group.MapPost("/{fileId:guid}/cancel", CancelUploadAsync)
+            .WithName("CancelFileUpload")
+            .Produces<Envelope>(StatusCodes.Status400BadRequest)
+            .Produces<Envelope>(StatusCodes.Status404NotFound)
             .Produces<Envelope>(StatusCodes.Status409Conflict)
+            .Produces<Envelope>(StatusCodes.Status500InternalServerError);
+
+        group.MapDelete("/{fileId:guid}", DeleteFileAsync)
+            .WithName("DeleteFile")
+            .Produces<Envelope>(StatusCodes.Status400BadRequest)
+            .Produces<Envelope>(StatusCodes.Status404NotFound)
             .Produces<Envelope>(StatusCodes.Status500InternalServerError);
 
         return endpoints;
@@ -100,6 +118,43 @@ public static class MediaAssetsEndpoints
             .ConfigureAwait(false);
 
         return new EndPointResult<MediaFileResponse>(result);
+    }
+
+    private static async Task<HttpResult> ListFilesAsync(
+        [FromQuery] string? targetEntityType,
+        [FromQuery] Guid? targetEntityId,
+        [FromServices] ICommandHandler<IReadOnlyList<MediaFileResponse>, ListMediaFilesQuery> handler,
+        CancellationToken cancellationToken)
+    {
+        Result<IReadOnlyList<MediaFileResponse>, Errors> result = await handler
+            .ExecuteAsync(new ListMediaFilesQuery(targetEntityType, targetEntityId), cancellationToken)
+            .ConfigureAwait(false);
+
+        return new EndPointResult<IReadOnlyList<MediaFileResponse>>(result);
+    }
+
+    private static async Task<HttpResult> CancelUploadAsync(
+        Guid fileId,
+        [FromServices] ICommandHandler<MediaFileLifecycleResponse, CancelUploadCommand> handler,
+        CancellationToken cancellationToken)
+    {
+        Result<MediaFileLifecycleResponse, Errors> result = await handler
+            .ExecuteAsync(new CancelUploadCommand(fileId), cancellationToken)
+            .ConfigureAwait(false);
+
+        return new EndPointResult<MediaFileLifecycleResponse>(result);
+    }
+
+    private static async Task<HttpResult> DeleteFileAsync(
+        Guid fileId,
+        [FromServices] ICommandHandler<MediaFileLifecycleResponse, DeleteMediaFileCommand> handler,
+        CancellationToken cancellationToken)
+    {
+        Result<MediaFileLifecycleResponse, Errors> result = await handler
+            .ExecuteAsync(new DeleteMediaFileCommand(fileId), cancellationToken)
+            .ConfigureAwait(false);
+
+        return new EndPointResult<MediaFileLifecycleResponse>(result);
     }
 
     private static bool TryParsePurpose(string? value, out MediaPurpose purpose)

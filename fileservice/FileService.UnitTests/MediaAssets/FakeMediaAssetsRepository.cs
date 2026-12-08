@@ -9,6 +9,8 @@ internal sealed class FakeMediaAssetsRepository : IMediaAssetsRepository
 {
     public MediaAsset? Asset { get; set; }
 
+    public List<MediaAsset> TargetAssets { get; } = [];
+
     public Guid? AddedAssetId { get; private set; }
 
     public int SaveCount { get; private set; }
@@ -42,5 +44,19 @@ internal sealed class FakeMediaAssetsRepository : IMediaAssetsRepository
             SaveError is null
                 ? UnitResult.Success<Error>()
                 : UnitResult.Failure(SaveError));
+    }
+
+    public Task<Result<IReadOnlyList<MediaAsset>, Error>> GetReadyByTargetAsync(
+        string targetEntityType,
+        Guid targetEntityId,
+        CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<MediaAsset> assets = TargetAssets
+            .Where(asset => asset.Status == MediaStatus.Ready &&
+                            string.Equals(asset.TargetEntityType, targetEntityType, StringComparison.Ordinal) &&
+                            asset.TargetEntityId == targetEntityId)
+            .ToList();
+
+        return Task.FromResult(Result.Success<IReadOnlyList<MediaAsset>, Error>(assets));
     }
 }

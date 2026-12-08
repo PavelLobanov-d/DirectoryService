@@ -1,4 +1,5 @@
 using FluentValidation;
+using FileService.Core.MediaAssets;
 using FileService.Core.MediaAssets.Register;
 using FileService.Core.Options;
 using FileService.Core.Storage;
@@ -17,6 +18,7 @@ public static class DependencyInjection
 
         services.AddSingleton<IStorageBucketResolver, StorageBucketResolver>();
         services.AddSingleton<IMediaStorageLocationFactory, MediaStorageLocationFactory>();
+        services.AddScoped<MediaStorageCleanupService>();
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 

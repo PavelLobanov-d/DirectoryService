@@ -6,6 +6,11 @@ public sealed record MediaFileResponse(
     string Status,
     string ContentType,
     long SizeBytes,
-    string DownloadUrl,
-    string Method,
-    DateTime ExpiresAtUtc);
+    string Purpose,
+    bool IsTemporary,
+    string? TargetEntityType,
+    Guid? TargetEntityId,
+    DateTime CreatedAtUtc,
+    string? DownloadUrl,
+    string? Method,
+    DateTime? ExpiresAtUtc);

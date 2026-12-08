@@ -10,5 +10,10 @@ public interface IMediaAssetsRepository
 
     Task<Result<MediaAsset?, Error>> GetByIdAsync(MediaAssetId id, CancellationToken cancellationToken = default);
 
+    Task<Result<IReadOnlyList<MediaAsset>, Error>> GetReadyByTargetAsync(
+        string targetEntityType,
+        Guid targetEntityId,
+        CancellationToken cancellationToken = default);
+
     Task<UnitResult<Error>> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
