@@ -1,0 +1,115 @@
+using CSharpFunctionalExtensions;
+using FileService.Core.MediaAssets.Get;
+using FileService.Core.MediaAssets.Upload;
+using FileService.Domain.MediaAssets;
+using FileService.WEB.Contracts;
+using Microsoft.AspNetCore.Mvc;
+using Shared.Core.Abstractions;
+using Shared.Kernel.ErrorsShared;
+using Shared.Kernel.Results;
+
+using HttpResult = Microsoft.AspNetCore.Http.IResult;
+
+namespace FileService.WEB.Endpoints;
+
+public static class MediaAssetsEndpoints
+{
+    public static IEndpointRouteBuilder MapMediaAssetsEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        RouteGroupBuilder group = endpoints
+            .MapGroup("/api/files")
+            .WithTags("Files");
+
+        group.MapPost("/upload", InitiateUploadAsync)
+            .WithName("InitiateFileUpload")
+            .Produces<Envelope>(StatusCodes.Status400BadRequest)
+            .Produces<Envelope>(StatusCodes.Status409Conflict)
+            .Produces<Envelope>(StatusCodes.Status500InternalServerError);
+
+        group.MapPost("/{fileId:guid}/complete", CompleteUploadAsync)
+            .WithName("CompleteFileUpload")
+            .Produces<Envelope>(StatusCodes.Status400BadRequest)
+            .Produces<Envelope>(StatusCodes.Status404NotFound)
+            .Produces<Envelope>(StatusCodes.Status409Conflict)
+            .Produces<Envelope>(StatusCodes.Status500InternalServerError);
+
+        group.MapGet("/{fileId:guid}", GetFileAsync)
+            .WithName("GetFile")
+            .Produces<Envelope>(StatusCodes.Status400BadRequest)
+            .Produces<Envelope>(StatusCodes.Status404NotFound)
+            .Produces<Envelope>(StatusCodes.Status409Conflict)
+            .Produces<Envelope>(StatusCodes.Status500InternalServerError);
+
+        return endpoints;
+    }
+
+    private static async Task<HttpResult> InitiateUploadAsync(
+        [FromBody] InitiateUploadRequest request,
+        [FromServices] ICommandHandler<InitiateUploadResponse, InitiateUploadCommand> handler,
+        CancellationToken cancellationToken)
+    {
+        if (!TryParsePurpose(request.Purpose, out MediaPurpose purpose))
+        {
+            Error error = Error.Validation(
+                "media.purpose.invalid",
+                "Назначение файла неизвестно.",
+                "purpose");
+
+            return new EndPointResult<InitiateUploadResponse>(
+                Result.Failure<InitiateUploadResponse, Errors>(error));
+        }
+
+        var command = new InitiateUploadCommand(
+            purpose,
+            request.FileName ?? string.Empty,
+            request.ContentType ?? string.Empty,
+            request.SizeBytes,
+            request.UploadedBy,
+            request.TargetEntityType,
+            request.TargetEntityId,
+            request.IsTemporary);
+
+        Result<InitiateUploadResponse, Errors> result = await handler
+            .ExecuteAsync(command, cancellationToken)
+            .ConfigureAwait(false);
+
+        return new EndPointResult<InitiateUploadResponse>(result);
+    }
+
+    private static async Task<HttpResult> CompleteUploadAsync(
+        Guid fileId,
+        [FromServices] ICommandHandler<CompleteUploadResponse, CompleteUploadCommand> handler,
+        CancellationToken cancellationToken)
+    {
+        Result<CompleteUploadResponse, Errors> result = await handler
+            .ExecuteAsync(new CompleteUploadCommand(fileId), cancellationToken)
+            .ConfigureAwait(false);
+
+        return new EndPointResult<CompleteUploadResponse>(result);
+    }
+
+    private static async Task<HttpResult> GetFileAsync(
+        Guid fileId,
+        [FromServices] ICommandHandler<MediaFileResponse, GetMediaFileQuery> handler,
+        CancellationToken cancellationToken)
+    {
+        Result<MediaFileResponse, Errors> result = await handler
+            .ExecuteAsync(new GetMediaFileQuery(fileId), cancellationToken)
+            .ConfigureAwait(false);
+
+        return new EndPointResult<MediaFileResponse>(result);
+    }
+
+    private static bool TryParsePurpose(string? value, out MediaPurpose purpose)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            purpose = default;
+            return false;
+        }
+
+        return Enum.TryParse(value, ignoreCase: true, out purpose) && Enum.IsDefined(purpose);
+    }
+}

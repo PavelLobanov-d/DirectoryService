@@ -1,0 +1,102 @@
+using CSharpFunctionalExtensions;
+using FileService.Core.Storage;
+using FileService.Domain.MediaAssets.Storage;
+using FileService.Domain.MediaAssets.ValueObjects;
+using Shared.Kernel.ErrorsShared;
+
+namespace FileService.UnitTests.MediaAssets;
+
+internal sealed class FakeObjectStorage : IObjectStorage
+{
+    public PresignedUrl UploadUrl { get; set; } =
+        new("http://storage.local/pictures/upload", DateTime.UtcNow.AddMinutes(15));
+
+    public PresignedUrl DownloadUrl { get; set; } =
+        new("http://storage.local/pictures/download", DateTime.UtcNow.AddMinutes(15));
+
+    public Error? UploadUrlError { get; set; }
+
+    public Error? DownloadUrlError { get; set; }
+
+    public StoredObjectMetadata? Metadata { get; set; }
+
+    public Error? MetadataError { get; set; }
+
+    public string ContentSha256 { get; set; } = new('a', ContentChecksum.Length);
+
+    public UploadRequest? LastUploadRequest { get; private set; }
+
+    public int UploadUrlCalls { get; private set; }
+
+    public int DownloadUrlCalls { get; private set; }
+
+    public bool ComputeSha256Called { get; private set; }
+
+    public Task<UnitResult<Error>> EnsureBucketAsync(
+        BucketName bucketName,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(UnitResult.Success<Error>());
+
+    public Task<Result<PresignedUrl, Error>> GenerateUploadUrlAsync(
+        BucketName bucketName,
+        StorageKey key,
+        MimeType contentType,
+        TimeSpan? lifetime = null,
+        CancellationToken cancellationToken = default)
+    {
+        UploadUrlCalls++;
+        LastUploadRequest = new UploadRequest(bucketName, key, contentType, lifetime);
+
+        return Task.FromResult(
+            UploadUrlError is null
+                ? Result.Success<PresignedUrl, Error>(UploadUrl)
+                : Result.Failure<PresignedUrl, Error>(UploadUrlError));
+    }
+
+    public Task<Result<PresignedUrl, Error>> GenerateDownloadUrlAsync(
+        BucketName bucketName,
+        StorageKey key,
+        TimeSpan? lifetime = null,
+        CancellationToken cancellationToken = default)
+    {
+        DownloadUrlCalls++;
+
+        return Task.FromResult(
+            DownloadUrlError is null
+                ? Result.Success<PresignedUrl, Error>(DownloadUrl)
+                : Result.Failure<PresignedUrl, Error>(DownloadUrlError));
+    }
+
+    public Task<Result<StoredObjectMetadata, Error>> GetObjectMetadataAsync(
+        BucketName bucketName,
+        StorageKey key,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(
+            MetadataError is not null
+                ? Result.Failure<StoredObjectMetadata, Error>(MetadataError)
+                : Result.Success<StoredObjectMetadata, Error>(Metadata!));
+    }
+
+    public Task<Result<string, Error>> ComputeContentSha256Async(
+        BucketName bucketName,
+        StorageKey key,
+        CancellationToken cancellationToken = default)
+    {
+        ComputeSha256Called = true;
+
+        return Task.FromResult(Result.Success<string, Error>(ContentSha256));
+    }
+
+    public Task<UnitResult<Error>> DeleteObjectAsync(
+        BucketName bucketName,
+        StorageKey key,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(UnitResult.Success<Error>());
+
+    internal sealed record UploadRequest(
+        BucketName Bucket,
+        StorageKey Key,
+        MimeType ContentType,
+        TimeSpan? Lifetime);
+}

@@ -1,14 +1,16 @@
 # File Service
 
-Сервис хранит логический реестр медиафайлов. Байты файлов в Postgres не сохраняются: только метаданные, состояние, связи и ключ объекта в будущем S3-хранилище.
+Сервис хранит логический реестр медиафайлов. Байты файлов в Postgres не сохраняются: только метаданные, состояние, связи и ключ объекта в S3-совместимом хранилище.
 
 ## Слои
 
 - `FileService.Domain` — сущности, value objects, политики и state machine. Не зависит от EF, ASP.NET и S3.
-- `FileService.Core` — команды, handlers, интерфейс репозитория и options.
+- `FileService.Core` — команды, handlers, интерфейс репозитория, storage-абстракция и options.
 - `FileService.Infrastructure.Postgres` — EF Core, схема `files`, миграции и репозиторий.
+- `FileService.Infrastructure.S3` — реализация `IObjectStorage` через AWS SDK, bucket init и health check.
 - `FileService.WEB` — хост ASP.NET Core, DI, Serilog, health и OpenAPI.
-- `FileService.UnitTests` — тесты value objects, политик и переходов состояния.
+- `FileService.UnitTests` — тесты домена, storage-правил и handlers загрузки.
+- `FileService.IntegrationTests` — storage flow на MinIO и полный API flow на MinIO + Postgres в Testcontainers.
 
 ## Доменная модель
 
@@ -33,13 +35,126 @@
 
 Статус меняется только доменными операциями: `BeginUpload`, `MarkReady`, `MarkFailed`, `RetryUpload`, `Expire`, `AttachTo`, `Delete`.
 
+## Объектное хранилище
+
+`FileService.Core` объявляет `IObjectStorage`. Домен не ссылается на S3-классы.
+
+Абстракция умеет:
+
+- создавать bucket идемпотентно;
+- выдавать presigned URL на загрузку и скачивание;
+- читать метаданные объекта;
+- удалять объект.
+
+`S3ObjectStorage` работает с MinIO, AWS S3 и Yandex Object Storage. Режим задают `S3Options`:
+
+| Параметр | Назначение |
+| --- | --- |
+| `Endpoint` | адрес S3-совместимого сервиса; пусто — AWS S3 |
+| `PublicEndpoint` | внешний адрес для presigned URL; по умолчанию равен `Endpoint` |
+| `AccessKey`, `SecretKey` | credentials; в production задавайте через окружение |
+| `Region` | регион подписи, по умолчанию `us-east-1` |
+| `UseSsl`, `ForcePathStyle` | схема и path-style адресация |
+| `HealthCheckTimeoutSeconds` | таймаут проверки готовности |
+| `RequestTimeoutSeconds` | таймаут запроса к хранилищу |
+
+Сервис подписывает presigned URL отдельным S3-клиентом на `PublicEndpoint`. Внутренние вызовы идут на `Endpoint`. Поэтому адреса могут различаться по хосту и схеме. Подпись SigV4 включает `Host`, и замена хоста в готовом URL ломает подпись.
+
+`Storage` задаёт имена bucket-ов и сроки жизни ссылок:
+
+| Параметр | Значение по умолчанию |
+| --- | --- |
+| `PicturesBucket` | `pictures` |
+| `VideosBucket` | `videos` |
+| `DocumentsBucket` | `documents` |
+| `UploadUrlLifetimeMinutes` | 15 |
+| `DownloadUrlLifetimeMinutes` | 15 |
+
+Сервис создаёт bucket-ы при старте через `S3BucketInitializer`. Повторный запуск не падает.
+
+## Ключи объектов
+
+Клиент не передаёт путь в хранилище. Сервер строит ключ по правилам домена:
+
+```text
+media/{purpose}/{yyyy}/{MM}/{assetId:N}{safeExtension}
+```
+
+`StorageKeyFactory` берёт назначение, идентификатор asset и дату создания. Имя файла клиента не попадает в путь. Разрешено только безопасное расширение из латиницы и цифр.
+
+Presigned URL подписывает `Content-Type`. Загрузка с другим `Content-Type` получит отказ хранилища. URL не содержит credentials.
+
+## Загрузка файла
+
+Байты файла не проходят через ASP.NET. Клиент загружает файл напрямую в S3 по presigned URL.
+
+Поток состоит из трёх вызовов.
+
+1. `POST /api/files/upload` создаёт asset в статусе `PendingUpload`.
+2. Клиент отправляет `PUT` на выданный URL с обязательным заголовком `Content-Type`.
+3. `POST /api/files/{fileId}/complete` проверяет объект в хранилище и переводит asset в `Ready`.
+
+Запрос инициации:
+
+```json
+{
+  "fileName": "note.txt",
+  "contentType": "text/plain",
+  "sizeBytes": 18,
+  "purpose": "Attachment",
+  "uploadedBy": "0198f0f0-0000-7000-8000-000000000000",
+  "isTemporary": true
+}
+```
+
+Поля `fileName`, `contentType`, `sizeBytes`, `purpose` и `uploadedBy` обязательны. Поле `isTemporary` по умолчанию равно `true`, если не задана целевая сущность.
+
+Ответ инициации:
+
+```json
+{
+  "fileId": "0198f0f0-0000-7000-8000-000000000001",
+  "uploadUrl": "http://localhost:9000/documents/media/attachment/2026/12/...",
+  "method": "PUT",
+  "expiresAtUtc": "2026-12-07T12:15:00Z",
+  "headers": {
+    "Content-Type": "text/plain"
+  }
+}
+```
+
+`GET /api/files/{fileId}` возвращает свежий presigned GET URL только для статуса `Ready`. Для других статусов URL не выдаётся.
+
+Completion читает метаданные объекта. Размер и content type должны совпасть с заявкой. Actual size, content type, ETag, SHA-256 checksum и storage key сохраняются в `MediaStorageObject`.
+
+Ошибки возвращаются через `Result`/`Error` и единый envelope.
+
+| HTTP | Код ошибки | Причина |
+| --- | --- | --- |
+| 400 | `media.policy.*`, `media.*` | заявка нарушает политику FS-1 |
+| 404 | `media.not_found` | asset не найден или удалён |
+| 404 | `media.completion.upload_not_found` | объекта нет в хранилище |
+| 409 | `media.completion.already_completed` | повторный completion |
+| 409 | `media.completion.status_conflict` | статус не допускает completion |
+| 409 | `media.download.not_ready` | asset ещё не готов |
+| 400 | `media.storage.size_mismatch` | фактический размер не совпал |
+| 400 | `media.storage.content_type_mismatch` | фактический тип не совпал |
+
+Completion не принимает байты файла и не доверяет клиенту. Он проверяет объект по server-side ключу.
+
+## Готовность
+
+`/health` включает проверку `object-storage`. Проверка вызывает `HeadBucket` для каждого настроенного bucket-а. Если хранилище недоступно, endpoint возвращает `503`.
+
 ## Запуск
 
 ```powershell
 docker compose up -d --build fileservice
 ```
 
-Сервис доступен на `http://localhost:8081`. Миграции применяются при старте.
+Сервис доступен на `http://localhost:8081`. Миграции применяются при старте. MinIO доступен на `http://localhost:9000`, консоль — на `http://localhost:9001`.
+
+Compose передаёт сервису внутренний адрес `http://minio:9000`. Presigned URL строятся на внешний адрес `http://localhost:9000`.
 
 Локальная сборка и тесты:
 
@@ -47,7 +162,12 @@ docker compose up -d --build fileservice
 cd fileservice
 dotnet build FileService.slnx
 dotnet test FileService.UnitTests
+dotnet test FileService.IntegrationTests
 ```
+
+Интеграционные тесты требуют Docker. Testcontainers поднимает MinIO и Postgres. Тесты проверяют storage flow и полный API flow: инициацию, загрузку по presigned URL, completion, чтение metadata и скачивание.
+
+Для локального запуска задайте `S3Options__AccessKey` и `S3Options__SecretKey`. В Docker их передаёт compose из `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD`.
 
 Миграции:
 

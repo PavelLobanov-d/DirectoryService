@@ -1,5 +1,6 @@
 ﻿using FileService.Infrastructure.Postgres.Database;
 using FileService.WEB.Configurations;
+using FileService.WEB.Endpoints;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 using Shared.Framework.Hosting;
@@ -28,6 +29,7 @@ try
     app.UseSharedSerilogRequestLogging();
     app.UseExceptionMiddleware();
     app.MapControllers();
+    app.MapMediaAssetsEndpoints();
     app.MapSharedHealthChecks();
     app.MapSharedApiDocs();
 

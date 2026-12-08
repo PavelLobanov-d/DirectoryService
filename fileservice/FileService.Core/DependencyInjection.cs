@@ -1,6 +1,7 @@
 using FluentValidation;
 using FileService.Core.MediaAssets.Register;
 using FileService.Core.Options;
+using FileService.Core.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Shared.Core.Abstractions;
@@ -12,6 +13,10 @@ public static class DependencyInjection
     public static IServiceCollection AddCore(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<MediaOptions>(configuration.GetSection(MediaOptions.SectionName));
+        services.Configure<ObjectStorageOptions>(configuration.GetSection(ObjectStorageOptions.SectionName));
+
+        services.AddSingleton<IStorageBucketResolver, StorageBucketResolver>();
+        services.AddSingleton<IMediaStorageLocationFactory, MediaStorageLocationFactory>();
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 
