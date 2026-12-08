@@ -3,14 +3,11 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
-using DotNet.Testcontainers.Builders;
-using DotNet.Testcontainers.Containers;
+using FileService.Domain.MediaAssets;
 using FileService.Infrastructure.Postgres.Database;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
+using FileService.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -19,74 +16,33 @@ namespace FileService.IntegrationTests;
 
 #pragma warning disable MA0004
 
+[Collection(FileServiceTestCollection.Name)]
 public sealed class MediaAssetsApiTests : IAsyncLifetime
 {
-    private const string MinioImage = "pgsty/silo:RELEASE.2026-11-12T00-00-00Z";
-    private const string PostgresImage = "postgres:14.23";
-    private const string MinioAccessKey = "minioadmin";
-    private const string MinioSecretKey = "change-me-minio";
     private const long MiB = 1024L * 1024L;
 
+    private readonly FileServiceTestFixture _fixture;
     private readonly HttpClient _storageClient = new()
     {
         Timeout = TimeSpan.FromSeconds(30),
     };
 
-    private IContainer _minio = null!;
-    private IContainer _postgres = null!;
-    private WebApplicationFactory<Program> _factory = null!;
-    private HttpClient _apiClient = null!;
-    private IAmazonS3 _s3Client = null!;
+    private readonly HttpClient _apiClient;
+    private readonly IAmazonS3 _s3Client;
 
-    public async Task InitializeAsync()
+    public MediaAssetsApiTests(FileServiceTestFixture fixture)
     {
-        _minio = await StartMinioAsync();
-        _postgres = await StartPostgresAsync();
-
-        string minioEndpoint = GetEndpoint(_minio, 9000);
-        string connectionString =
-            $"Host={_postgres.Hostname};Port={_postgres.GetMappedPublicPort(5432)};" +
-            "Database=fileservice;Username=postgres;Password=postgres";
-
-        _factory = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment("Testing");
-                builder.UseSetting("ConnectionStrings:FileService", connectionString);
-                builder.UseSetting("S3Options:Endpoint", minioEndpoint);
-                builder.UseSetting("S3Options:PublicEndpoint", minioEndpoint);
-                builder.UseSetting("S3Options:AccessKey", MinioAccessKey);
-                builder.UseSetting("S3Options:SecretKey", MinioSecretKey);
-                builder.UseSetting("S3Options:UseSsl", "false");
-                builder.UseSetting("S3Options:ForcePathStyle", "true");
-                builder.UseSetting("S3Options:Region", "us-east-1");
-            });
-
-        _apiClient = _factory.CreateClient();
-
-        _s3Client = new AmazonS3Client(
-            new BasicAWSCredentials(MinioAccessKey, MinioSecretKey),
-            new AmazonS3Config
-            {
-                ServiceURL = minioEndpoint,
-                AuthenticationRegion = "us-east-1",
-                ForcePathStyle = true,
-                UseHttp = true,
-            });
-
-        using IServiceScope scope = _factory.Services.CreateScope();
-        FileServiceDbContext dbContext = scope.ServiceProvider.GetRequiredService<FileServiceDbContext>();
-        await dbContext.Database.MigrateAsync();
+        _fixture = fixture;
+        _apiClient = fixture.ApiClient;
+        _s3Client = fixture.StorageClient;
     }
 
-    public async Task DisposeAsync()
+    public Task InitializeAsync() => _fixture.ResetAsync();
+
+    public Task DisposeAsync()
     {
         _storageClient.Dispose();
-        _apiClient.Dispose();
-        _s3Client.Dispose();
-        await _factory.DisposeAsync();
-        await _postgres.DisposeAsync();
-        await _minio.DisposeAsync();
+        return Task.CompletedTask;
     }
 
     [Fact]
@@ -132,6 +88,15 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
         byte[] downloaded = await _storageClient.GetByteArrayAsync(downloadUrl);
 
         Assert.Equal(payload, downloaded);
+
+        MediaAsset? stored = await GetAssetFromDbAsync(ticket.FileId);
+
+        Assert.NotNull(stored);
+        Assert.Equal(MediaStatus.Ready, stored.Status);
+        Assert.NotNull(stored.Storage);
+        Assert.Equal(payload.Length, stored.Storage.Size.Value);
+        Assert.Equal("text/plain", stored.Storage.ContentType.Value);
+        Assert.False(string.IsNullOrWhiteSpace(stored.Storage.StorageKey.Value));
     }
 
     [Fact]
@@ -224,6 +189,12 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
         Assert.Equal("Deleted", cancel.Body.GetProperty("result").GetProperty("status").GetString());
         Assert.False(await ObjectExistsAsync(bucket, key));
 
+        MediaAsset? stored = await GetAssetFromDbAsync(ticket.FileId);
+
+        Assert.NotNull(stored);
+        Assert.Equal(MediaStatus.Deleted, stored.Status);
+        Assert.Null(stored.Storage);
+
         using ApiResponse file = await GetAsync($"/api/files/{ticket.FileId}");
 
         Assert.Equal(HttpStatusCode.NotFound, file.Status);
@@ -249,6 +220,13 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.OK, second.Status);
         Assert.Equal("Deleted", second.Body.GetProperty("result").GetProperty("status").GetString());
+
+        MediaAsset? stored = await GetAssetFromDbAsync(ticket.FileId);
+
+        Assert.NotNull(stored);
+        Assert.Equal(MediaStatus.Deleted, stored.Status);
+        Assert.NotNull(stored.DeletedAt);
+        Assert.NotNull(stored.Storage);
 
         using ApiResponse file = await GetAsync($"/api/files/{ticket.FileId}");
 
@@ -611,7 +589,7 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
     private async Task<bool> MultipartUploadExistsAsync(string uploadId)
     {
         ListMultipartUploadsResponse response = await _s3Client
-            .ListMultipartUploadsAsync(new ListMultipartUploadsRequest { BucketName = "documents" });
+            .ListMultipartUploadsAsync(new ListMultipartUploadsRequest { BucketName = _fixture.DocumentsBucket });
 
         return response.MultipartUploads is not null &&
                response.MultipartUploads.Any(upload => string.Equals(upload.UploadId, uploadId, StringComparison.Ordinal));
@@ -664,6 +642,16 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
             .DeleteAsync($"/api/files/{fileId}");
 
         return await ReadAsync(response);
+    }
+
+    private async Task<MediaAsset?> GetAssetFromDbAsync(Guid fileId)
+    {
+        using IServiceScope scope = _fixture.Services.CreateScope();
+        FileServiceDbContext dbContext = scope.ServiceProvider.GetRequiredService<FileServiceDbContext>();
+
+        return await dbContext.MediaAssets
+            .Include(asset => asset.Storage)
+            .SingleOrDefaultAsync(asset => asset.Id == new MediaAssetId(fileId));
     }
 
     private async Task<bool> ObjectExistsAsync(string bucket, string key)
@@ -738,45 +726,6 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
 
         return result;
     }
-
-    private static async Task<IContainer> StartMinioAsync()
-    {
-        IContainer minio = new ContainerBuilder(MinioImage)
-            .WithPortBinding(9000, true)
-            .WithEnvironment("MINIO_ROOT_USER", MinioAccessKey)
-            .WithEnvironment("MINIO_ROOT_PASSWORD", MinioSecretKey)
-            .WithCommand("server", "/data")
-            .WithWaitStrategy(
-                Wait.ForUnixContainer()
-                    .UntilHttpRequestIsSucceeded(request => request
-                        .ForPort(9000)
-                        .ForPath("/minio/health/live")))
-            .Build();
-
-        await minio.StartAsync();
-
-        return minio;
-    }
-
-    private static async Task<IContainer> StartPostgresAsync()
-    {
-        IContainer postgres = new ContainerBuilder(PostgresImage)
-            .WithPortBinding(5432, true)
-            .WithEnvironment("POSTGRES_DB", "fileservice")
-            .WithEnvironment("POSTGRES_USER", "postgres")
-            .WithEnvironment("POSTGRES_PASSWORD", "postgres")
-            .WithWaitStrategy(
-                Wait.ForUnixContainer()
-                    .UntilCommandIsCompleted("pg_isready", "-U", "postgres", "-d", "fileservice", "-h", "127.0.0.1"))
-            .Build();
-
-        await postgres.StartAsync();
-
-        return postgres;
-    }
-
-    private static string GetEndpoint(IContainer container, int containerPort) =>
-        $"http://{container.Hostname}:{container.GetMappedPublicPort(containerPort)}";
 
     private sealed record UploadTicket(
         Guid FileId,

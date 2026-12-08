@@ -250,7 +250,7 @@ dotnet test FileService.UnitTests
 dotnet test FileService.IntegrationTests
 ```
 
-Интеграционные тесты требуют Docker. Testcontainers поднимает MinIO и Postgres. Тесты проверяют storage flow и полный API flow: инициацию, загрузку по presigned URL, completion, чтение metadata, список по target entity, отмену, удаление, multipart-загрузку и abort.
+Интеграционные тесты требуют Docker. Testcontainers поднимает Postgres и MinIO один раз на весь collection fixture. `WebApplicationFactory` получает connection string, S3 endpoint, credentials и bucket-имена из тестовой фикстуры, а не из локального `appsettings`. Миграции применяются автоматически. Между тестами очищаются таблицы `files` и bucket-ы, включая незавершённые multipart uploads. Имена bucket-ов уникальны для запуска. Public endpoint отличается от internal endpoint, чтобы проверить подпись presigned URL. Тесты проверяют storage flow и полный API flow: инициацию, загрузку по presigned URL, completion, чтение metadata, список по target entity, отмену, удаление, multipart-загрузку и abort.
 
 Для локального запуска задайте `S3Options__AccessKey` и `S3Options__SecretKey`. В Docker их передаёт compose из `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD`.
 
