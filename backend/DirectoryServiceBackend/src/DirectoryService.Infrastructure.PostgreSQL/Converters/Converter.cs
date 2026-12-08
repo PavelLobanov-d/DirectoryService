@@ -25,6 +25,11 @@ public class LocationIdConverter : ValueConverter<LocationId, Guid>
     public LocationIdConverter() : base(id => id.Value, guid => new LocationId(guid)) { }
 }
 
+public class LocationAttachmentIdConverter : ValueConverter<LocationAttachmentId, Guid>
+{
+    public LocationAttachmentIdConverter() : base(id => id.Value, guid => new LocationAttachmentId(guid)) { }
+}
+
 public class DepartmentLocationIdConverter : ValueConverter<DepartmentLocationId, Guid>
 {
     public DepartmentLocationIdConverter() : base(id => id.Value, guid => new DepartmentLocationId(guid)) { }

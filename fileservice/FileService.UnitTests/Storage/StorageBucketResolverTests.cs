@@ -26,6 +26,7 @@ public sealed class StorageBucketResolverTests
     [InlineData(MediaPurpose.UserAvatar, "pictures")]
     [InlineData(MediaPurpose.CourseCover, "pictures")]
     [InlineData(MediaPurpose.MarkdownImage, "pictures")]
+    [InlineData(MediaPurpose.OfficePhoto, "pictures")]
     [InlineData(MediaPurpose.VideoLesson, "videos")]
     [InlineData(MediaPurpose.Attachment, "documents")]
     public void Resolve_MapsPurposeToBucket(MediaPurpose purpose, string expectedBucket)

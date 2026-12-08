@@ -3,6 +3,10 @@ using CSharpFunctionalExtensions;
 using Dapper;
 using DirectoryService.Contracts.Locations;
 using DirectoryService.Core.Database;
+using DirectoryService.Core.Locations.Attachments;
+using DirectoryService.Domain.Locations;
+using FileService.Client;
+using FileService.Contracts;
 using Microsoft.Extensions.Logging;
 
 namespace DirectoryService.Core.Locations.Queries.GetById;
@@ -27,13 +31,19 @@ public class LocationGetByIdHandler : ICommandHandler<GetLocationResponse, Locat
         """;
 
     private readonly IDbConnectionFactory _connectionFactory;
+    private readonly ILocationAttachmentsRepository _attachmentsRepository;
+    private readonly IFileServiceClient _fileServiceClient;
     private readonly ILogger<LocationGetByIdHandler> _logger;
 
     public LocationGetByIdHandler(
         IDbConnectionFactory connectionFactory,
+        ILocationAttachmentsRepository attachmentsRepository,
+        IFileServiceClient fileServiceClient,
         ILogger<LocationGetByIdHandler> logger)
     {
         _connectionFactory = connectionFactory;
+        _attachmentsRepository = attachmentsRepository;
+        _fileServiceClient = fileServiceClient;
         _logger = logger;
     }
 
@@ -62,14 +72,112 @@ public class LocationGetByIdHandler : ICommandHandler<GetLocationResponse, Locat
             return GeneralErrors.NotFound(command.LocationId, "Location").ToErrors();
         }
 
+        Result<IReadOnlyList<LocationAttachment>, Error> attachmentsResult = await _attachmentsRepository
+            .GetByLocationAsync(command.LocationId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (attachmentsResult.IsFailure)
+        {
+            _logger.LogError(
+                "Failed to load attachments for location {LocationId}: {Error}",
+                command.LocationId,
+                attachmentsResult.Error.Message);
+
+            return GeneralErrors.Failure("ошибка загрузки вложений локации").ToErrors();
+        }
+
+        var attachments = new List<LocationAttachmentResponse>(attachmentsResult.Value.Count);
+
+        foreach (LocationAttachment attachment in attachmentsResult.Value)
+        {
+            attachments.Add(await EnrichAttachmentAsync(attachment, cancellationToken).ConfigureAwait(false));
+        }
+
         return new GetLocationResponse(
             row.Id,
             row.Name,
             row.Address,
             row.CreatedAt,
             row.DeletedAt,
-            row.DepartmentIds?.ToList() ?? []);
+            row.DepartmentIds?.ToList() ?? [],
+            attachments);
     }
+
+    private async Task<LocationAttachmentResponse> EnrichAttachmentAsync(
+        LocationAttachment attachment,
+        CancellationToken cancellationToken)
+    {
+        FileServiceResult<FileDescriptor> result = await _fileServiceClient
+            .GetFileAsync(attachment.MediaAssetId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!result.IsSuccess)
+        {
+            LocationFileAvailability availability = result.Error!.Kind switch
+            {
+                FileServiceErrorKind.NotFound => LocationFileAvailability.Missing,
+                _ => LocationFileAvailability.Unavailable,
+            };
+
+            if (availability == LocationFileAvailability.Unavailable)
+            {
+                _logger.LogWarning(
+                    "File Service is unavailable for asset {MediaAssetId}: {Error}",
+                    attachment.MediaAssetId,
+                    result.Error.Message);
+            }
+
+            return LocalAttachment(attachment, availability);
+        }
+
+        FileDescriptor file = result.Value;
+        bool isStale = IsMetadataStale(attachment, file);
+        bool hasContentUrl = !string.IsNullOrWhiteSpace(file.DownloadUrl);
+
+        LocationFileAvailability fileAvailability =
+            hasContentUrl && string.Equals(file.Status, FileStatuses.Ready, StringComparison.Ordinal)
+                ? LocationFileAvailability.Available
+                : LocationFileAvailability.NoContentUrl;
+
+        return new LocationAttachmentResponse(
+            attachment.Id.Value,
+            attachment.MediaAssetId,
+            attachment.Kind.ToString(),
+            file.FileName,
+            file.ContentType,
+            file.SizeBytes,
+            file.Purpose,
+            attachment.AttachedAt,
+            attachment.UpdatedAt,
+            fileAvailability,
+            isStale,
+            hasContentUrl ? file.DownloadUrl : null,
+            hasContentUrl ? file.ExpiresAtUtc : null);
+    }
+
+    private static LocationAttachmentResponse LocalAttachment(
+        LocationAttachment attachment,
+        LocationFileAvailability availability) =>
+        new(
+            attachment.Id.Value,
+            attachment.MediaAssetId,
+            attachment.Kind.ToString(),
+            attachment.FileName,
+            attachment.ContentType,
+            attachment.SizeBytes,
+            attachment.Purpose,
+            attachment.AttachedAt,
+            attachment.UpdatedAt,
+            availability,
+            IsMetadataStale: false,
+            ContentUrl: null,
+            ContentUrlExpiresAtUtc: null);
+
+    private static bool IsMetadataStale(LocationAttachment attachment, FileDescriptor file) =>
+        !string.Equals(attachment.FileName, file.FileName, StringComparison.Ordinal) ||
+        !string.Equals(attachment.ContentType, file.ContentType, StringComparison.OrdinalIgnoreCase) ||
+        attachment.SizeBytes != file.SizeBytes ||
+        !string.Equals(attachment.Purpose, file.Purpose, StringComparison.Ordinal);
 
     private sealed class LocationRow
     {

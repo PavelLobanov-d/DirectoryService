@@ -60,6 +60,7 @@ public class DirectoryServiceDbContext : DbContext, IDirectoryServiceDbContext, 
     public DbSet<PositionMatrix> PositionsMatrix => Set<PositionMatrix>();
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<Location> Locations => Set<Location>();
+    public DbSet<LocationAttachment> LocationAttachments => Set<LocationAttachment>();
     public DbSet<DepartmentPosition> DepartmentPositions => Set<DepartmentPosition>();
     public DbSet<DepartmentChiefPosition> DepartmentChiefPositions => Set<DepartmentChiefPosition>();
     public DbSet<DepartmentLocation> DepartmentLocations => Set<DepartmentLocation>();

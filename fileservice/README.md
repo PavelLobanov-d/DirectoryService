@@ -20,7 +20,7 @@
 
 Типы asset-ов разделены через TPH и дискриминатор `asset_kind`: `image`, `video`, `document`.
 
-Политики `MediaPolicyCatalog` задают допустимые MIME-типы и максимальный размер для каждого назначения.
+Политики `MediaPolicyCatalog` задают допустимые MIME-типы и максимальный размер для каждого назначения. Назначение `OfficePhoto` используется Directory Service для фотографий офиса: `image/jpeg`, `image/png`, `image/webp`, до 10 MiB.
 
 ## Статусы
 

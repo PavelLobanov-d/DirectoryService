@@ -1,5 +1,6 @@
 ﻿using DirectoryService.Infrastructure.PostgreSQL;
 using DirectoryService.Infrastructure.PostgreSQL.Database;
+using FileService.Client;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -31,6 +32,11 @@ public sealed class DirectoryServiceApiFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IDbConnectionFactory>();
             services.AddSingleton<IDbConnectionFactory>(_ => new NpgsqlConnectionFactory(_connectionString));
+
+            services.RemoveAll<IFileServiceClient>();
+            services.AddSingleton<TestFileServiceClient>();
+            services.AddSingleton<IFileServiceClient>(provider =>
+                provider.GetRequiredService<TestFileServiceClient>());
         });
     }
 }

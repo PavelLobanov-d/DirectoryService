@@ -3,6 +3,7 @@ using DirectoryService.Core.DepartmentLocations;
 using DirectoryService.Core.DepartmentPositions;
 using DirectoryService.Core.Departments;
 using DirectoryService.Core.Locations;
+using DirectoryService.Core.Locations.Attachments;
 using DirectoryService.Core.PositionsMatrix;
 using DirectoryService.Core.Database;
 using DirectoryService.Infrastructure.PostgreSQL.Repositories;
@@ -21,6 +22,7 @@ public static class DependencyInjection
         return services
             //.AddScoped<ILocationsRepository, LocationsRepositoryDapper>()
             .AddScoped<ILocationsRepository, LocationsRepository>()
+        .AddScoped<ILocationAttachmentsRepository, LocationAttachmentsRepository>()
             .AddScoped<IPositionMatrixRepository, PositionMatrixRepository>()
             .AddScoped<IDepartmentsChiefPositionRepository, DepartmentsChiefPositionRepository>()
             .AddScoped<IDepartmentsRepository, DepartmentsRepository>()

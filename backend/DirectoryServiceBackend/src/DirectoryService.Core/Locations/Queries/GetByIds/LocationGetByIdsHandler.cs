@@ -43,7 +43,8 @@ public class LocationGetByIdsHandler : ICommandHandler<List<GetLocationResponse>
             row.Address.Value,
             row.CreatedAt,
             row.DeletedAt,
-            row.DepartmentIds.Select(d => d.Value).ToList()))
+            row.DepartmentIds.Select(d => d.Value).ToList(),
+            []))
         .OrderBy(l => l.Id)
         .ToList();
     }

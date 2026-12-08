@@ -1,5 +1,6 @@
 ﻿using DirectoryService.Contracts;
 using DirectoryService.Contracts.Locations;
+using DirectoryService.Core.Locations.Attachments;
 using DirectoryService.Core.Locations.Commands.Create;
 using DirectoryService.Core.Locations.Commands.Delete;
 using DirectoryService.Core.Locations.Commands.Restore;
@@ -109,6 +110,56 @@ public class LocationController : ControllerBase
         CancellationToken cancellationToken)
     {
         var command = new LocationRestoreCommand(locationId);
+        return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    [HttpPost("{locationId:guid}/attachments")]
+    [ProducesResponseType<Envelope<CreatedObjectGuid>>(201)]
+    [ProducesResponseType<Envelope>(400)]
+    [ProducesResponseType<Envelope>(404)]
+    [ProducesResponseType<Envelope>(409)]
+    [ProducesResponseType<Envelope>(500)]
+    [ProducesResponseType<Envelope>(503)]
+    public async Task<EndPointResult<CreatedObjectGuid>> AttachFileAsync(
+        [FromServices] ICommandHandler<CreatedObjectGuid, AttachLocationFileCommand> handler,
+        [FromRoute] Guid locationId,
+        [FromBody] AttachLocationFileRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new AttachLocationFileCommand(locationId, request.MediaAssetId, request.Kind);
+        return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    [HttpPut("{locationId:guid}/attachments/{attachmentId:guid}")]
+    [ProducesResponseType<Envelope<bool>>(200)]
+    [ProducesResponseType<Envelope>(400)]
+    [ProducesResponseType<Envelope>(404)]
+    [ProducesResponseType<Envelope>(409)]
+    [ProducesResponseType<Envelope>(500)]
+    [ProducesResponseType<Envelope>(503)]
+    public async Task<EndPointResult<bool>> ReplaceFileAsync(
+        [FromServices] ICommandHandler<bool, ReplaceLocationFileCommand> handler,
+        [FromRoute] Guid locationId,
+        [FromRoute] Guid attachmentId,
+        [FromBody] ReplaceLocationFileRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new ReplaceLocationFileCommand(locationId, attachmentId, request.MediaAssetId);
+        return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    [HttpDelete("{locationId:guid}/attachments/{attachmentId:guid}")]
+    [ProducesResponseType<Envelope<bool>>(200)]
+    [ProducesResponseType<Envelope>(400)]
+    [ProducesResponseType<Envelope>(404)]
+    [ProducesResponseType<Envelope>(500)]
+    public async Task<EndPointResult<bool>> DeleteFileAsync(
+        [FromServices] ICommandHandler<bool, DeleteLocationFileCommand> handler,
+        [FromRoute] Guid locationId,
+        [FromRoute] Guid attachmentId,
+        CancellationToken cancellationToken)
+    {
+        var command = new DeleteLocationFileCommand(locationId, attachmentId);
         return await handler.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
     }
 }

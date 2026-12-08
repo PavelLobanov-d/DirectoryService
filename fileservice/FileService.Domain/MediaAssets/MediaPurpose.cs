@@ -7,4 +7,5 @@ public enum MediaPurpose
     MarkdownImage = 3,
     Attachment = 4,
     VideoLesson = 5,
+    OfficePhoto = 6,
 }

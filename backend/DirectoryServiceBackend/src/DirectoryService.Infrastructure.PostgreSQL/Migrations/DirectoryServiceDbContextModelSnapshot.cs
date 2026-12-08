@@ -176,6 +176,69 @@ namespace DirectoryService.Infrastructure.PostgreSQL.Migrations
                     b.ToTable("locations", (string)null);
                 });
 
+            modelBuilder.Entity("DirectoryService.Domain.Locations.LocationAttachment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("AttachedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("attached_at");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(127)
+                        .HasColumnType("character varying(127)")
+                        .HasColumnName("content_type");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("location_id");
+
+                    b.Property<Guid>("MediaAssetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("media_asset_id");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("purpose");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("PK_location_attachments");
+
+                    b.HasIndex("LocationId")
+                        .HasDatabaseName("IX_location_attachments_location_id");
+
+                    b.HasIndex("LocationId", "MediaAssetId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_location_attachments_location_media_asset");
+
+                    b.ToTable("location_attachments", (string)null);
+                });
+
             modelBuilder.Entity("DirectoryService.Domain.PositionsMatrix.PositionMatrix", b =>
                 {
                     b.Property<Guid>("Id")
@@ -330,6 +393,16 @@ namespace DirectoryService.Infrastructure.PostgreSQL.Migrations
                     b.Navigation("Parent");
                 });
 
+            modelBuilder.Entity("DirectoryService.Domain.Locations.LocationAttachment", b =>
+                {
+                    b.HasOne("DirectoryService.Domain.Locations.Location", null)
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_location_attachments_locations_location_id");
+                });
+
             modelBuilder.Entity("DirectoryService.Domain.PositionsMatrix.PositionMatrix", b =>
                 {
                     b.HasOne("DirectoryService.Domain.PositionsMatrix.PositionMatrix", "Parent")
@@ -344,8 +417,7 @@ namespace DirectoryService.Infrastructure.PostgreSQL.Migrations
                 {
                     b.Navigation("Childs");
 
-                    b.Navigation("DepartmentChiefPosition")
-                        .IsRequired();
+                    b.Navigation("DepartmentChiefPosition");
 
                     b.Navigation("DepartmentLocations");
 
@@ -369,4 +441,3 @@ namespace DirectoryService.Infrastructure.PostgreSQL.Migrations
         }
     }
 }
-

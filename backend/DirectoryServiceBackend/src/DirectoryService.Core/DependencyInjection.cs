@@ -1,5 +1,6 @@
 ﻿using DirectoryService.Core.Departments;
 using DirectoryService.Core.Locations;
+using DirectoryService.Core.Locations.Attachments;
 using DirectoryService.Core.PositionsMatrix;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +14,7 @@ public static class DependencyInjection
         services
             .AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly)
             .AddScoped<ILocationsService, LocationsService>()
+            .AddScoped<LocationFileVerifier>()
             .AddScoped<IPositionMatrixService, PositionMatrixService>()
             .AddScoped<IDepartmentsService, DepartmentsService>()
             .AddScoped<IStatisticsService, StatisticsService>();

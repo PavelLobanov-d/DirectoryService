@@ -20,7 +20,7 @@ public sealed class StorageBucketResolver : IStorageBucketResolver
     {
         string? bucketName = purpose switch
         {
-            MediaPurpose.UserAvatar or MediaPurpose.CourseCover or MediaPurpose.MarkdownImage =>
+            MediaPurpose.UserAvatar or MediaPurpose.CourseCover or MediaPurpose.MarkdownImage or MediaPurpose.OfficePhoto =>
                 _options.PicturesBucket,
             MediaPurpose.VideoLesson => _options.VideosBucket,
             MediaPurpose.Attachment => _options.DocumentsBucket,

@@ -14,6 +14,7 @@ namespace DirectoryService.Core.Database;
 public interface IDirectoryServiceDbContext
 {
     public DbSet<Location> Locations { get; }
+    public DbSet<LocationAttachment> LocationAttachments { get; }
     public DbSet<PositionMatrix> PositionsMatrix { get; }
     public DbSet<Statistica> Statistics { get; }
     public DbSet<Department> Departments { get; }

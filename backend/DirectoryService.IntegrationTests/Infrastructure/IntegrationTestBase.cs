@@ -25,6 +25,7 @@ public abstract class IntegrationTestBase : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await Fixture.ResetDatabaseAsync().ConfigureAwait(false);
+        Fixture.FileServiceClient.Reset();
         Client = Fixture.Factory.CreateClient();
     }
 

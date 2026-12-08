@@ -29,6 +29,12 @@ public static class MediaPolicyCatalog
                 10 * Megabyte,
                 ["image/jpeg", "image/png", "image/webp", "image/gif"]),
 
+            [MediaPurpose.OfficePhoto] = new(
+                MediaPurpose.OfficePhoto,
+                MediaKind.Image,
+                10 * Megabyte,
+                ["image/jpeg", "image/png", "image/webp"]),
+
             [MediaPurpose.Attachment] = new(
                 MediaPurpose.Attachment,
                 MediaKind.Document,

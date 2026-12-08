@@ -1,5 +1,4 @@
-﻿
-namespace DirectoryService.Contracts.Locations;
+﻿namespace DirectoryService.Contracts.Locations;
 
 public record GetLocationResponse(
     Guid Id,
@@ -7,4 +6,5 @@ public record GetLocationResponse(
     string Address,
     DateTime CreatedAt,
     DateTime? DeletedAt,
-    List<Guid> DepartmentIds);
+    List<Guid> DepartmentIds,
+    List<LocationAttachmentResponse> Attachments);

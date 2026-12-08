@@ -19,6 +19,8 @@ public sealed class IntegrationTestFixture : IAsyncLifetime
 
     public DirectoryServiceApiFactory Factory { get; private set; } = null!;
 
+    public TestFileServiceClient FileServiceClient { get; private set; } = null!;
+
     public string ConnectionString => _postgres.GetConnectionString();
 
     public async Task InitializeAsync()
@@ -28,6 +30,7 @@ public sealed class IntegrationTestFixture : IAsyncLifetime
         Environment.SetEnvironmentVariable("DIRECTORY_SERVICE_CONNECTIONSTRING", ConnectionString);
 
         Factory = new DirectoryServiceApiFactory(ConnectionString);
+        FileServiceClient = Factory.Services.GetRequiredService<TestFileServiceClient>();
 
         using (IServiceScope scope = Factory.Services.CreateScope())
         {
