@@ -1,9 +1,11 @@
 ﻿using DirectoryService.Core.Database;
 using DirectoryService.Domain.shared;
+using DirectoryService.FileServiceAdapter;
 using DirectoryService.Infrastructure.PostgreSQL;
 using DirectoryService.Infrastructure.PostgreSQL.Database;
 using DirectoryService.Web;
 using dotenv.net;
+using FileService.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 
@@ -17,7 +19,8 @@ try
     var builder = WebApplication.CreateBuilder(args);
     builder.Configuration
         .SetBasePath(AppDomain.CurrentDomain.BaseDirectory)
-        .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
+        .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true)
+        .AddEnvironmentVariables();
 
     string? urls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS");
     if (!string.IsNullOrWhiteSpace(urls))
@@ -66,6 +69,30 @@ try
     app.MapSharedApiDocs();
 
     app.MapGet("/guid", () => $"{Guid.CreateVersion7()}");
+
+    app.MapGet("/api/integration/files/{fileId:guid}", async (
+        Guid fileId,
+        FileServiceConsumer consumer,
+        CancellationToken cancellationToken) =>
+    {
+        FileServiceResult<FileMetadata> result = await consumer
+            .GetMetadataAsync(fileId, cancellationToken)
+            .ConfigureAwait(false);
+
+        return result.Match(
+            metadata => Results.Ok(metadata),
+            error => Results.Problem(
+                title: error.Code,
+                detail: error.Message,
+                statusCode: error.Kind switch
+                {
+                    FileServiceErrorKind.Network or FileServiceErrorKind.Timeout or FileServiceErrorKind.CircuitOpen =>
+                        StatusCodes.Status503ServiceUnavailable,
+                    FileServiceErrorKind.NotFound => StatusCodes.Status404NotFound,
+                    FileServiceErrorKind.Validation => StatusCodes.Status400BadRequest,
+                    _ => error.HttpStatusCode ?? StatusCodes.Status502BadGateway,
+                }));
+    });
 
     await app.RunAsync().ConfigureAwait(false);
 }

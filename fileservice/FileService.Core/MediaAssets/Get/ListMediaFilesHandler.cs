@@ -4,6 +4,7 @@ using FileService.Domain;
 using FileService.Domain.MediaAssets;
 using FileService.Domain.MediaAssets.Storage;
 using FileService.Domain.MediaAssets.ValueObjects;
+using Microsoft.Extensions.Logging;
 using Shared.Core.Abstractions;
 using Shared.Kernel.ErrorsShared;
 
@@ -12,18 +13,24 @@ namespace FileService.Core.MediaAssets.Get;
 public sealed class ListMediaFilesHandler
     : ICommandHandler<IReadOnlyList<MediaFileResponse>, ListMediaFilesQuery>
 {
+    private const int MaximumPage = 1_000_000;
+    private const int MaximumPageSize = 100;
+
     private readonly IMediaAssetsRepository _repository;
     private readonly IStorageBucketResolver _bucketResolver;
     private readonly IObjectStorage _objectStorage;
+    private readonly ILogger<ListMediaFilesHandler> _logger;
 
     public ListMediaFilesHandler(
         IMediaAssetsRepository repository,
         IStorageBucketResolver bucketResolver,
-        IObjectStorage objectStorage)
+        IObjectStorage objectStorage,
+        ILogger<ListMediaFilesHandler> logger)
     {
         _repository = repository;
         _bucketResolver = bucketResolver;
         _objectStorage = objectStorage;
+        _logger = logger;
     }
 
     public async Task<Result<IReadOnlyList<MediaFileResponse>, Errors>> ExecuteAsync(
@@ -39,12 +46,25 @@ public sealed class ListMediaFilesHandler
             return FileErrors.InvalidTarget().ToErrors();
         }
 
+        if (query.Page is < 1 or > MaximumPage ||
+            query.PageSize is < 1 or > MaximumPageSize)
+        {
+            return FileErrors.PaginationInvalid().ToErrors();
+        }
+
         Result<ExternalEntityType, Error> typeResult = ExternalEntityType.Create(query.TargetEntityType);
         if (typeResult.IsFailure)
             return typeResult.Error.ToErrors();
 
+        int skip = (query.Page - 1) * query.PageSize;
+
         Result<IReadOnlyList<MediaAsset>, Error> assetsResult = await _repository
-            .GetReadyByTargetAsync(typeResult.Value.Value, query.TargetEntityId.Value, cancellationToken)
+            .GetReadyByTargetAsync(
+                typeResult.Value.Value,
+                query.TargetEntityId.Value,
+                skip,
+                query.PageSize,
+                cancellationToken)
             .ConfigureAwait(false);
 
         if (assetsResult.IsFailure)
@@ -58,7 +78,15 @@ public sealed class ListMediaFilesHandler
                 .ConfigureAwait(false);
 
             if (downloadUrlResult.IsFailure)
-                return downloadUrlResult.Error.ToErrors();
+            {
+                _logger.LogWarning(
+                    "Failed to create content URL for asset {AssetId} in list: {Error}",
+                    asset.Id.Value,
+                    downloadUrlResult.Error.Message);
+
+                responses.Add(MediaFileResponseFactory.Create(asset, downloadUrl: null));
+                continue;
+            }
 
             responses.Add(MediaFileResponseFactory.Create(asset, downloadUrlResult.Value));
         }

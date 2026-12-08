@@ -2,6 +2,7 @@ using FileService.Core.MediaAssets.Get;
 using FileService.Core.Storage;
 using FileService.Domain.MediaAssets;
 using FileService.Domain.MediaAssets.ValueObjects;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
 using static FileService.UnitTests.MediaAssetsTestData;
@@ -98,7 +99,7 @@ public sealed class ListMediaFilesHandlerTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_PropagatesStorageError()
+    public async Task ExecuteAsync_ReturnsItemsWithoutUrlWhenOneUrlFails()
     {
         Guid targetId = Guid.CreateVersion7();
         GivenReadyAsset(targetId, "file.txt");
@@ -110,8 +111,44 @@ public sealed class ListMediaFilesHandlerTests
             new ListMediaFilesQuery(TargetType, targetId),
             CancellationToken.None);
 
+        Assert.True(result.IsSuccess);
+        Assert.Single(result.Value);
+        Assert.Null(result.Value[0].DownloadUrl);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AppliesPagination()
+    {
+        Guid targetId = Guid.CreateVersion7();
+
+        GivenReadyAsset(targetId, "first.txt");
+        GivenReadyAsset(targetId, "second.txt");
+        GivenReadyAsset(targetId, "third.txt");
+
+        var handler = CreateHandler();
+
+        var result = await handler.ExecuteAsync(
+            new ListMediaFilesQuery(TargetType, targetId, Page: 2, PageSize: 1),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Single(result.Value);
+    }
+
+    [Theory]
+    [InlineData(0, 20)]
+    [InlineData(1, 0)]
+    [InlineData(1, 101)]
+    public async Task ExecuteAsync_RejectsInvalidPagination(int page, int pageSize)
+    {
+        var handler = CreateHandler();
+
+        var result = await handler.ExecuteAsync(
+            new ListMediaFilesQuery(TargetType, Guid.CreateVersion7(), page, pageSize),
+            CancellationToken.None);
+
         Assert.True(result.IsFailure);
-        Assert.Equal("storage.network_issue", result.Error.First().Code);
+        Assert.Equal("media.list.pagination_invalid", result.Error.First().Code);
     }
 
     private MediaAsset GivenReadyAsset(Guid targetId, string fileName)
@@ -145,6 +182,7 @@ public sealed class ListMediaFilesHandlerTests
         return new ListMediaFilesHandler(
             _repository,
             new StorageBucketResolver(Options.Create(options)),
-            _storage);
+            _storage,
+            NullLogger<ListMediaFilesHandler>.Instance);
     }
 }

@@ -49,6 +49,8 @@ public sealed class FileServiceTestFixture : IAsyncLifetime
 
     public IServiceProvider Services => _factory.Services;
 
+    public HttpMessageHandler CreateServerHandler() => _factory.Server.CreateHandler();
+
     public async Task InitializeAsync()
     {
         _minio = await StartMinioAsync();

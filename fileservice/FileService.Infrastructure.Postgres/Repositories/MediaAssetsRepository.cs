@@ -53,6 +53,8 @@ internal sealed class MediaAssetsRepository : IMediaAssetsRepository
     public async Task<Result<IReadOnlyList<MediaAsset>, Error>> GetReadyByTargetAsync(
         string targetEntityType,
         Guid targetEntityId,
+        int skip,
+        int take,
         CancellationToken cancellationToken = default)
     {
         try
@@ -63,6 +65,8 @@ internal sealed class MediaAssetsRepository : IMediaAssetsRepository
                                item.TargetEntityType == targetEntityType &&
                                item.TargetEntityId == targetEntityId)
                 .OrderByDescending(item => item.CreatedAt)
+                .Skip(skip)
+                .Take(take)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
 

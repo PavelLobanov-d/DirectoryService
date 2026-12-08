@@ -30,16 +30,17 @@ public sealed class MediaStorageObjectFactory
         MediaStorageLocation location,
         StoredObjectMetadata metadata,
         DateTime utcNow,
-        CancellationToken cancellationToken,
-        bool forceFullChecksum = false)
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(asset);
         ArgumentNullException.ThrowIfNull(location);
         ArgumentNullException.ThrowIfNull(metadata);
 
-        Result<ContentChecksum, Error> checksumResult = forceFullChecksum
-            ? await ComputeChecksumAsync(location, cancellationToken).ConfigureAwait(false)
-            : await ResolveChecksumAsync(metadata, location, cancellationToken).ConfigureAwait(false);
+        Result<ContentChecksum, Error> checksumResult = await ResolveChecksumAsync(
+                metadata,
+                location,
+                cancellationToken)
+            .ConfigureAwait(false);
 
         if (checksumResult.IsFailure)
             return checksumResult.Error;

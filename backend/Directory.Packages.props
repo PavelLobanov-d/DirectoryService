@@ -30,7 +30,13 @@
     <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="9.0.20" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.FileExtensions" Version="9.0.20" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="9.0.20" />
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="9.0.20" />
+    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="9.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="9.0.20" />
+    <PackageVersion Include="Microsoft.Extensions.Options" Version="9.0.20" />
+    <PackageVersion Include="Polly.Core" Version="8.4.2" />
+    <PackageVersion Include="FileService.Client" Version="1.1.0" />
+    <PackageVersion Include="FileService.Contracts" Version="1.1.0" />
     <!-- Фиксируем совместимую версию для генератора кода .NET 10 -->
     <PackageVersion Include="Microsoft.IdentityModel" Version="7.0.0" />
     <!-- <PackageVersion Include="Microsoft.OpenApi" Version="3.10.2" /> -->

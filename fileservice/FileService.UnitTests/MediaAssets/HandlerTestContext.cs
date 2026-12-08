@@ -27,4 +27,9 @@ internal static class HandlerTestContext
 
     public static MediaStorageObjectFactory CreateStorageObjectFactory(IObjectStorage storage) =>
         new(storage);
+
+    public static MediaCompletionService CreateCompletionService(
+        IMediaAssetsRepository repository,
+        IObjectStorage storage) =>
+        new(repository, CreateStorageObjectFactory(storage));
 }

@@ -100,10 +100,13 @@ internal sealed class FakeObjectStorage : IObjectStorage
         StorageKey key,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(
-            MetadataError is not null
-                ? Result.Failure<StoredObjectMetadata, Error>(MetadataError)
-                : Result.Success<StoredObjectMetadata, Error>(Metadata!));
+        if (MetadataError is not null)
+            return Task.FromResult(Result.Failure<StoredObjectMetadata, Error>(MetadataError));
+
+        if (Metadata is null)
+            return Task.FromResult(Result.Failure<StoredObjectMetadata, Error>(FileService.Domain.FileErrors.ObjectNotFound(null)));
+
+        return Task.FromResult(Result.Success<StoredObjectMetadata, Error>(Metadata));
     }
 
     public Task<Result<string, Error>> ComputeContentSha256Async(

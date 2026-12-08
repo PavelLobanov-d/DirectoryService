@@ -154,11 +154,19 @@ public static class MediaAssetsEndpoints
     private static async Task<HttpResult> ListFilesAsync(
         [FromQuery] string? targetEntityType,
         [FromQuery] Guid? targetEntityId,
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
         [FromServices] ICommandHandler<IReadOnlyList<MediaFileResponse>, ListMediaFilesQuery> handler,
         CancellationToken cancellationToken)
     {
         Result<IReadOnlyList<MediaFileResponse>, Errors> result = await handler
-            .ExecuteAsync(new ListMediaFilesQuery(targetEntityType, targetEntityId), cancellationToken)
+            .ExecuteAsync(
+                new ListMediaFilesQuery(
+                    targetEntityType,
+                    targetEntityId,
+                    page ?? 1,
+                    pageSize ?? 20),
+                cancellationToken)
             .ConfigureAwait(false);
 
         return new EndPointResult<IReadOnlyList<MediaFileResponse>>(result);

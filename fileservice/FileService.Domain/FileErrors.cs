@@ -32,6 +32,16 @@ public static class FileErrors
             "media.completion.status_conflict",
             $"Подтверждение загрузки недоступно в статусе {status}.");
 
+    public static Error MultipartCompletionRequired() =>
+        Error.Conflict(
+            "media.completion.multipart_required",
+            "Для multipart-загрузки используйте завершение multipart.");
+
+    public static Error CompletionPersistencePending() =>
+        Error.Failure(
+            "media.completion.persistence_pending",
+            "Объект загружен в хранилище, но статус медиафайла не сохранён. Повторите подтверждение.");
+
     public static Error DownloadNotReady(MediaStatus status) =>
         Error.Conflict(
             "media.download.not_ready",
@@ -54,10 +64,22 @@ public static class FileErrors
             $"Набор частей multipart-загрузки некорректен: {reason}.",
             "parts");
 
+    public static Error MultipartPartsRejected() =>
+        Error.Validation(
+            "media.multipart.parts_invalid",
+            "Хранилище отклонило набор частей multipart-загрузки.",
+            "parts");
+
     public static Error MultipartStatusConflict(MediaStatus status) =>
         Error.Conflict(
             "media.multipart.status_conflict",
             $"Multipart-загрузка недоступна в статусе {status}.");
+
+    public static Error PaginationInvalid() =>
+        Error.Validation(
+            "media.list.pagination_invalid",
+            "Параметры пагинации некорректны.",
+            "pagination");
 
     public static Error ChecksumUnavailable() =>
         Error.Failure(

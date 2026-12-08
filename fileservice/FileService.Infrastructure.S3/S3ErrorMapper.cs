@@ -10,38 +10,38 @@ internal static class S3ErrorMapper
     public static Error ToError(Exception exception) => exception switch
     {
         AmazonS3Exception { ErrorCode: "NoSuchBucket" } =>
-            FileErrors.BucketNotFound(exception.Message),
+            FileErrors.BucketNotFound(null),
 
         AmazonS3Exception { ErrorCode: "NoSuchKey" or "NotFound" } =>
-            FileErrors.ObjectNotFound(exception.Message),
+            FileErrors.ObjectNotFound(null),
 
         AmazonS3Exception { ErrorCode: "NoSuchUpload" } =>
             FileErrors.MultipartUploadNotFound(),
 
         AmazonS3Exception { ErrorCode: "AccessDenied" or "InvalidAccessKeyId" or "SignatureDoesNotMatch" } =>
-            FileErrors.AccessDenied(exception.Message),
+            FileErrors.AccessDenied(null),
 
         AmazonS3Exception { ErrorCode: "InvalidArgument" or "InvalidRequest" } =>
-            FileErrors.ValidationFailed(exception.Message),
+            FileErrors.ValidationFailed(null),
 
         AmazonS3Exception { ErrorCode: "InvalidPart" or "InvalidPartOrder" or "EntityTooSmall" } =>
-            FileErrors.MultipartPartsInvalid(exception.Message),
+            FileErrors.MultipartPartsRejected(),
 
         AmazonS3Exception { StatusCode: HttpStatusCode.NotFound } =>
-            FileErrors.ObjectNotFound(exception.Message),
+            FileErrors.ObjectNotFound(null),
 
         AmazonS3Exception { StatusCode: HttpStatusCode.Forbidden } =>
-            FileErrors.AccessDenied(exception.Message),
+            FileErrors.AccessDenied(null),
 
         AmazonS3Exception { StatusCode: HttpStatusCode.BadRequest } =>
-            FileErrors.ValidationFailed(exception.Message),
+            FileErrors.ValidationFailed(null),
 
         OperationCanceledException =>
-            FileErrors.OperationCanceled(exception.Message),
+            FileErrors.OperationCanceled(null),
 
         HttpRequestException or TimeoutException =>
-            FileErrors.NetworkIssue(exception.Message),
+            FileErrors.NetworkIssue(null),
 
-        _ => FileErrors.Unknown(exception.Message),
+        _ => FileErrors.Unknown(null),
     };
 }

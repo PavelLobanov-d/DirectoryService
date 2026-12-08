@@ -13,6 +13,8 @@ public interface IMediaAssetsRepository
     Task<Result<IReadOnlyList<MediaAsset>, Error>> GetReadyByTargetAsync(
         string targetEntityType,
         Guid targetEntityId,
+        int skip,
+        int take,
         CancellationToken cancellationToken = default);
 
     Task<UnitResult<Error>> SaveChangesAsync(CancellationToken cancellationToken = default);

@@ -56,6 +56,71 @@ public sealed class MultipartCompleteHandlerTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_UsesMetadataChecksumWithoutDownloadingObject()
+    {
+        MediaAsset asset = GivenMultipartAsset(3);
+        byte[] checksum = new byte[32];
+        checksum[0] = 0xAB;
+
+        _storage.Metadata = new StoredObjectMetadata(
+            StorageKeyFactory.Create(asset).Value,
+            asset.Size.Value,
+            asset.ContentType,
+            ETag,
+            Now,
+            Convert.ToBase64String(checksum));
+
+        var handler = CreateHandler();
+
+        var result = await handler.ExecuteAsync(
+            new MultipartCompleteCommand(asset.Id.Value, UploadId, Parts(3)),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.False(_storage.ComputeSha256Called);
+        Assert.Equal(
+            Convert.ToHexString(checksum).ToLowerInvariant(),
+            asset.Storage!.Checksum.Value);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_RecoversWhenStorageUploadWasAlreadyCompleted()
+    {
+        MediaAsset asset = GivenMultipartAsset(3);
+        asset.BeginUpload(Now);
+        _storage.Metadata = MetadataFor(asset);
+        _storage.CompleteMultipartError = FileService.Domain.FileErrors.MultipartUploadNotFound();
+
+        var handler = CreateHandler();
+
+        var result = await handler.ExecuteAsync(
+            new MultipartCompleteCommand(asset.Id.Value, UploadId, Parts(3)),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error.First().Message : null);
+        Assert.Equal(MediaStatus.Ready, asset.Status);
+        Assert.NotNull(asset.Storage);
+        Assert.Equal(1, _repository.SaveCount);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReturnsRetryableErrorWhenDatabaseSaveFails()
+    {
+        MediaAsset asset = GivenMultipartAsset(3);
+        _storage.Metadata = MetadataFor(asset);
+        _repository.SaveError = FileService.Domain.FileErrors.Unknown("database is down");
+
+        var handler = CreateHandler();
+
+        var result = await handler.ExecuteAsync(
+            new MultipartCompleteCommand(asset.Id.Value, UploadId, Parts(3)),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("media.completion.persistence_pending", result.Error.First().Code);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_RejectsIncompletePartSet()
     {
         MediaAsset asset = GivenMultipartAsset(3);
@@ -205,6 +270,6 @@ public sealed class MultipartCompleteHandlerTests
             _repository,
             HandlerTestContext.CreateLocationFactory(),
             _storage,
-            HandlerTestContext.CreateStorageObjectFactory(_storage),
+            HandlerTestContext.CreateCompletionService(_repository, _storage),
             NullLogger<MultipartCompleteHandler>.Instance);
 }

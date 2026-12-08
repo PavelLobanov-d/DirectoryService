@@ -168,7 +168,7 @@ public abstract class MediaAsset
 
         DateTime utcCreatedAt = ToUtc(createdAt);
 
-        MediaAsset asset = policy.Kind switch
+        MediaAsset? asset = policy.Kind switch
         {
             MediaKind.Image => new ImageMediaAsset(
                 MediaAssetId.New(), purpose, originalFileName, contentType, size, uploadedBy, target, isTemporary, temporaryLifetime, utcCreatedAt),
@@ -176,8 +176,16 @@ public abstract class MediaAsset
                 MediaAssetId.New(), purpose, originalFileName, contentType, size, uploadedBy, target, isTemporary, temporaryLifetime, utcCreatedAt),
             MediaKind.Document => new DocumentMediaAsset(
                 MediaAssetId.New(), purpose, originalFileName, contentType, size, uploadedBy, target, isTemporary, temporaryLifetime, utcCreatedAt),
-            _ => null!,
+            _ => null,
         };
+
+        if (asset is null)
+        {
+            return Error.Validation(
+                "media.kind.unknown",
+                $"Тип медиафайла {policy.Kind} не поддерживается.",
+                "kind");
+        }
 
         return asset;
     }

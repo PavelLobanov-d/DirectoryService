@@ -10,6 +10,8 @@
     <PackageVersion Include="CSharpFunctionalExtensions" Version="3.7.0" />
     <PackageVersion Include="Dapper" Version="2.1.79" />
     <PackageVersion Include="dotenv.net" Version="4.0.2" />
+    <PackageVersion Include="FileService.Client" Version="1.1.0" />
+    <PackageVersion Include="FileService.Contracts" Version="1.1.0" />
     <PackageVersion Include="FluentResults" Version="4.0.0" />
     <PackageVersion Include="FluentValidation" Version="12.2.0" />
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
@@ -33,11 +35,15 @@
     <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="9.0.20" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.FileExtensions" Version="9.0.20" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="9.0.20" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="9.0.20" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions" Version="9.0.20" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="9.0.20" />
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="9.0.20" />
+    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="9.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="9.0.20" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.20" />
     <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="9.0.20" />
+    <PackageVersion Include="Polly.Core" Version="8.4.2" />
     <!-- Фиксируем совместимую версию для генератора кода .NET 10 -->
     <PackageVersion Include="Microsoft.IdentityModel" Version="7.0.0" />
     <!-- <PackageVersion Include="Microsoft.OpenApi" Version="3.10.2" /> -->

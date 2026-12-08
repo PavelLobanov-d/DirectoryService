@@ -1,4 +1,5 @@
 ﻿using DirectoryService.Core;
+using DirectoryService.FileServiceAdapter;
 using DirectoryService.Infrastructure.PostgreSQL;
 using DirectoryService.Infrastructure.PostgreSQL.SoftDelete;
 using Shared.Framework.Hosting;
@@ -15,6 +16,7 @@ public static class DependencyInjection
             .AddSharedSerilog(configuration, "DirectoryServiceBackend")
             .AddSharedWebDefaults()
             .AddCore()
-            .AddInfrastructure();
+            .AddInfrastructure()
+            .AddFileServiceAdapter(configuration);
     }
 }

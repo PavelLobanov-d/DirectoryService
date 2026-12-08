@@ -535,7 +535,7 @@ public sealed class S3ObjectStorage : IObjectStorage
         catch (Exception exception)
         {
             _logger.LogError(exception, "Failed to create bucket {Bucket}.", bucketName.Value);
-            return FileErrors.BucketInitializationFailed(bucketName.Value, exception.Message);
+            return FileErrors.BucketInitializationFailed(bucketName.Value, null);
         }
     }
 

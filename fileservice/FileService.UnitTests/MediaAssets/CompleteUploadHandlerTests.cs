@@ -201,6 +201,24 @@ public sealed class CompleteUploadHandlerTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_RejectsMultipartAssetForSingleCompletion()
+    {
+        MediaAsset asset = CreateAsset(temporary: true);
+        asset.AttachMultipartUpload("upload-1", 5 * 1024 * 1024, 3, Now);
+        _repository.Asset = asset;
+
+        var handler = CreateHandler();
+
+        var result = await handler.ExecuteAsync(
+            new CompleteUploadCommand(asset.Id.Value),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("media.completion.multipart_required", result.Error.First().Code);
+        Assert.Equal(0, _repository.SaveCount);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_RejectsEmptyFileId()
     {
         var handler = CreateHandler();
@@ -225,5 +243,5 @@ public sealed class CompleteUploadHandlerTests
         new(
             _repository,
             HandlerTestContext.CreateLocationFactory(),
-            HandlerTestContext.CreateStorageObjectFactory(_storage));
+            HandlerTestContext.CreateCompletionService(_repository, _storage));
 }

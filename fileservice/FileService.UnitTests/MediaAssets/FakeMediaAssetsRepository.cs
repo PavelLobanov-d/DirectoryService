@@ -49,12 +49,17 @@ internal sealed class FakeMediaAssetsRepository : IMediaAssetsRepository
     public Task<Result<IReadOnlyList<MediaAsset>, Error>> GetReadyByTargetAsync(
         string targetEntityType,
         Guid targetEntityId,
+        int skip,
+        int take,
         CancellationToken cancellationToken = default)
     {
         IReadOnlyList<MediaAsset> assets = TargetAssets
             .Where(asset => asset.Status == MediaStatus.Ready &&
                             string.Equals(asset.TargetEntityType, targetEntityType, StringComparison.Ordinal) &&
                             asset.TargetEntityId == targetEntityId)
+            .OrderByDescending(asset => asset.CreatedAt)
+            .Skip(skip)
+            .Take(take)
             .ToList();
 
         return Task.FromResult(Result.Success<IReadOnlyList<MediaAsset>, Error>(assets));

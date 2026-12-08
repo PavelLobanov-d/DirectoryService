@@ -419,6 +419,48 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ListByTarget_AppliesPagination()
+    {
+        Guid targetId = Guid.CreateVersion7();
+        byte[] payload = Encoding.UTF8.GetBytes("page item");
+
+        UploadTicket first = await UploadAndCompleteAsync(
+            payload,
+            targetEntityId: targetId,
+            targetEntityType: "course",
+            isTemporary: false);
+
+        UploadTicket second = await UploadAndCompleteAsync(
+            payload,
+            targetEntityId: targetId,
+            targetEntityType: "course",
+            isTemporary: false);
+
+        using ApiResponse list = await GetAsync(
+            $"/api/files?targetEntityType=course&targetEntityId={targetId}&page=2&pageSize=1");
+
+        Assert.Equal(HttpStatusCode.OK, list.Status);
+
+        JsonElement items = list.Body.GetProperty("result");
+
+        Assert.Equal(1, items.GetArrayLength());
+        Assert.NotEqual(first.FileId, second.FileId);
+        Assert.Contains(
+            items[0].GetProperty("fileId").GetGuid(),
+            new[] { first.FileId, second.FileId });
+    }
+
+    [Fact]
+    public async Task ListByTarget_RejectsInvalidPagination()
+    {
+        using ApiResponse list = await GetAsync(
+            $"/api/files?targetEntityType=course&targetEntityId={Guid.CreateVersion7()}&page=0&pageSize=20");
+
+        Assert.Equal(HttpStatusCode.BadRequest, list.Status);
+        Assert.Equal("media.list.pagination_invalid", FirstErrorCode(list.Body));
+    }
+
+    [Fact]
     public async Task CompleteUnknownFile_ReturnsNotFound()
     {
         using ApiResponse completion = await CompleteAsync(Guid.CreateVersion7());

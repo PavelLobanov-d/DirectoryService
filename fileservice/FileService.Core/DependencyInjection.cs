@@ -20,6 +20,7 @@ public static class DependencyInjection
         services.AddSingleton<IMediaStorageLocationFactory, MediaStorageLocationFactory>();
         services.AddScoped<MediaStorageCleanupService>();
         services.AddScoped<MediaStorageObjectFactory>();
+        services.AddScoped<MediaCompletionService>();
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 

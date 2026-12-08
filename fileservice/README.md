@@ -139,6 +139,9 @@ Completion читает метаданные объекта. Размер и con
 | 409 | `media.completion.status_conflict` | статус не допускает completion |
 | 409 | `media.cancel.status_conflict` | нельзя отменить в текущем статусе |
 | 400 | `media.target.invalid` | не передан тип или id целевой сущности |
+| 400 | `media.list.pagination_invalid` | неверные `page` или `pageSize` |
+| 400 | `media.completion.multipart_required` | single-upload завершение для multipart-файла |
+| 500 | `media.completion.persistence_pending` | storage завершён, статус в БД не сохранён; повторите completion |
 | 400 | `media.storage.size_mismatch` | фактический размер не совпал |
 | 400 | `media.storage.content_type_mismatch` | фактический тип не совпал |
 
@@ -148,7 +151,7 @@ Completion не принимает байты файла и не доверяе�
 
 `GET /api/files/{fileId}` возвращает назначение, статус, target entity, размер, тип и дату создания. Поле `downloadUrl` заполняется только для `Ready`. Для `PendingUpload`, `Uploading`, `Failed` и `Expired` URL равен `null`. Удалённый asset возвращает `404`.
 
-`GET /api/files?targetEntityType=course&targetEntityId=<guid>` возвращает готовые файлы целевой сущности. Фильтр использует `target_entity_type` и `target_entity_id`. Внешняя таблица не нужна: File Service не зависит от DirectoryService. Список отсортирован по `created_at` по убыванию.
+`GET /api/files?targetEntityType=course&targetEntityId=<guid>&page=1&pageSize=20` возвращает готовые файлы целевой сущности. `pageSize` ограничен 100. Фильтр использует `target_entity_type` и `target_entity_id`. Внешняя таблица не нужна: File Service не зависит от DirectoryService. Список отсортирован по `created_at` по убыванию. Если content URL одного файла не создался, этот элемент возвращается с `downloadUrl = null`, остальные файлы остаются в ответе.
 
 `POST /api/files/{fileId}/cancel` отменяет незавершённую загрузку. Допустимые статусы: `PendingUpload`, `Uploading`, `Failed`, `Expired`. Сервис пытается удалить объект из storage. Ошибка storage не отменяет soft-delete. Повторный вызов идемпотентен.
 
@@ -213,6 +216,8 @@ Complete принимает ETag, которые вернул storage при з�
 
 Complete проверяет число частей, номера и ETag. Затем он завершает upload, читает metadata объекта и переводит asset в `Ready`. Ответ содержит `mediaAssetId`.
 
+Если storage уже завершил upload, а сохранение в БД не удалось, повторный complete находит объект по ключу и восстанавливает состояние. Если checksum вернул storage, он используется без полного скачивания объекта.
+
 Abort принимает `mediaAssetId` и `uploadId`. Он отменяет upload в storage и переводит asset в `Deleted`. Повторный abort возвращает успех. Очистка storage выполняется best-effort.
 
 Multipart-поля `upload_id`, `upload_chunk_size` и `upload_part_count` хранятся в `media_assets`.
@@ -226,6 +231,63 @@ Multipart-поля `upload_id`, `upload_chunk_size` и `upload_part_count` хр�
 | 409 | `media.multipart.status_conflict` | статус не допускает операцию |
 
 Видео после этой задачи не транскодируется и не превращается в HLS.
+
+## Пакеты для consumer
+
+Публичный API вынесен в два NuGet-пакета:
+
+- `FileService.Contracts` — стабильные DTO, envelope, `FileServiceResult<T>` и ошибки. Пакет не ссылается на Domain, Core или S3.
+- `FileService.Client` — typed HTTP client, options и resilience policies. Пакет зависит от `FileService.Contracts`.
+
+Сборка пакетов:
+
+```powershell
+cd fileservice
+.\pack-nuget.ps1 -Version 1.1.0
+```
+
+Скрипт кладёт `.nupkg` в `backend/nuget-packages`. Consumer подключает пакет через `PackageReference` и версию в `Directory.Packages.props`.
+
+```xml
+<PackageVersion Include="FileService.Client" Version="1.1.0" />
+```
+
+```xml
+<PackageReference Include="FileService.Client" />
+```
+
+При изменении контрактов поднимите версию в `csproj` и в central package version, затем повторите `pack-nuget.ps1`. Consumer получит новую версию только после явного обновления.
+
+## Typed client
+
+`FileService.Client` регистрируется так:
+
+```csharp
+services.AddFileServiceClient(configuration);
+```
+
+Секция конфигурации `FileServiceClient`:
+
+| Параметр | Назначение |
+| --- | --- |
+| `BaseUrl` | адрес File Service |
+| `Timeout` | общий timeout запроса |
+| `RetryCount` | число повторов временных ошибок |
+| `RetryBaseDelay` | базовая задержка exponential retry |
+| `CircuitBreakerFailureRatio` | доля ошибок для размыкания цепи |
+| `CircuitBreakerMinimumThroughput` | минимум запросов для оценки |
+| `CircuitBreakerBreakDuration` | время разомкнутого состояния |
+
+Клиент умеет получать `FileDescriptor`, `FileMetadata`, `FileContentUrl` и `FileState`. Все методы принимают `CancellationToken`.
+
+Ошибки возвращаются через `FileServiceResult<T>` и `FileServiceError`:
+
+- `Validation`, `NotFound`, `Conflict` — доменные ошибки, `IsTransient = false`;
+- `Network`, `Timeout`, `CircuitOpen` — временные ошибки, `IsTransient = true`;
+- retry выполняется только для сетевых ошибок, `408`, `429` и `5xx`;
+- `400`, `404` и `409` не повторяются.
+
+`DirectoryService.FileServiceAdapter` вызывает клиент из consumer-сервиса. Он не ссылается на внутренние проекты File Service. Endpoint `GET /api/integration/files/{fileId}` в Directory Service возвращает metadata файла. При недоступности File Service возвращается `503`, при `404` — `404`.
 
 ## Готовность
 
@@ -250,7 +312,7 @@ dotnet test FileService.UnitTests
 dotnet test FileService.IntegrationTests
 ```
 
-Интеграционные тесты требуют Docker. Testcontainers поднимает Postgres и MinIO один раз на весь collection fixture. `WebApplicationFactory` получает connection string, S3 endpoint, credentials и bucket-имена из тестовой фикстуры, а не из локального `appsettings`. Миграции применяются автоматически. Между тестами очищаются таблицы `files` и bucket-ы, включая незавершённые multipart uploads. Имена bucket-ов уникальны для запуска. Public endpoint отличается от internal endpoint, чтобы проверить подпись presigned URL. Тесты проверяют storage flow и полный API flow: инициацию, загрузку по presigned URL, completion, чтение metadata, список по target entity, отмену, удаление, multipart-загрузку и abort.
+Интеграционные тесты требуют Docker. Testcontainers поднимает Postgres и MinIO один раз на весь collection fixture. `WebApplicationFactory` получает connection string, S3 endpoint, credentials и bucket-имена из тестовой фикстуры, а не из локального `appsettings`. Миграции применяются автоматически. Между тестами очищаются таблицы `files` и bucket-ы, включая незавершённые multipart uploads. Имена bucket-ов уникальны для запуска. Public endpoint отличается от internal endpoint, чтобы проверить подпись presigned URL. Тесты проверяют storage flow и полный API flow: инициацию, загрузку по presigned URL, completion, чтение metadata, список по target entity, отмену, удаление, multipart-загрузку и abort. Контрактные тесты используют `FileService.Client` из локального NuGet-пакета и проверяют metadata, content URL, state, доменную ошибку `404` и недоступность File Service.
 
 Для локального запуска задайте `S3Options__AccessKey` и `S3Options__SecretKey`. В Docker их передаёт compose из `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD`.
 

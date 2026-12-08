@@ -5,6 +5,8 @@
     <File Path="SolutionFolder/Directory.Packages.props" />
   </Folder>
   <Project Path="FileService.Core/FileService.Core.csproj" Id="43d886ec-72ef-4ebc-9f01-b05c04556a50" />
+  <Project Path="FileService.Contracts/FileService.Contracts.csproj" />
+  <Project Path="FileService.Client/FileService.Client.csproj" />
   <Project Path="FileService.Domain/FileService.Domain.csproj" Id="8b81b736-edb4-4744-b405-a1f69eab2ca4" />
   <Project Path="FileService.Infrastructure.Postgres/FileService.Infrastructure.Postgres.csproj" Id="6026caac-4609-4933-bbc3-c2db17497a65" />
   <Project Path="FileService.Infrastructure.S3/FileService.Infrastructure.S3.csproj" Id="c575a7ea-58f6-4801-bc04-f60f2dda49fd" />
