@@ -69,6 +69,7 @@
 | `DocumentsBucket` | `documents` |
 | `UploadUrlLifetimeMinutes` | 15 |
 | `DownloadUrlLifetimeMinutes` | 15 |
+| `MultipartPartUrlLifetimeMinutes` | 60 |
 
 Сервис создаёт bucket-ы при старте через `S3BucketInitializer`. Повторный запуск не падает.
 
@@ -155,6 +156,77 @@ Completion не принимает байты файла и не доверяе�
 
 `MediaStorageObject` и запись asset-а сохраняются. Это сохраняет audit и lifecycle.
 
+## Multipart upload
+
+Multipart нужен для больших файлов. Байты не проходят через ASP.NET. Клиент получает presigned URL для каждой части.
+
+Поток:
+
+1. `POST /api/files/multipart/start` создаёт asset и multipart upload в storage.
+2. Клиент загружает части методом `PUT` на выданные URL.
+3. `POST /api/files/multipart/complete` завершает upload и переводит asset в `Ready`.
+4. `POST /api/files/multipart/abort` отменяет upload.
+
+Запрос start:
+
+```json
+{
+  "fileName": "large.txt",
+  "contentType": "text/plain",
+  "sizeBytes": 11534336,
+  "purpose": "Attachment",
+  "uploadedBy": "0198f0f0-0000-7000-8000-000000000000",
+  "isTemporary": true
+}
+```
+
+Ответ start:
+
+```json
+{
+  "mediaAssetId": "0198f0f0-0000-7000-8000-000000000001",
+  "uploadId": "2~multipart-upload-id",
+  "chunkSizeBytes": 5242880,
+  "parts": [
+    {
+      "partNumber": 1,
+      "uploadUrl": "http://localhost:9000/documents/media/attachment/2026/12/...?...",
+      "expiresAtUtc": "2026-12-08T13:00:00Z"
+    }
+  ]
+}
+```
+
+`MultipartPartSizeCalculator` рассчитывает размер части. Минимальная часть — 5 MiB. Максимум частей — 10 000. Цель — около 8 частей. Обычный предел части — 64 MiB. Для очень больших файлов часть растёт, чтобы не превысить 10 000 частей. Расчёт детерминирован.
+
+Complete принимает ETag, которые вернул storage при загрузке частей:
+
+```json
+{
+  "mediaAssetId": "0198f0f0-0000-7000-8000-000000000001",
+  "uploadId": "2~multipart-upload-id",
+  "parts": [
+    { "partNumber": 1, "eTag": "\"9b2cf535f27731c974343645a3985328\"" }
+  ]
+}
+```
+
+Complete проверяет число частей, номера и ETag. Затем он завершает upload, читает metadata объекта и переводит asset в `Ready`. Ответ содержит `mediaAssetId`.
+
+Abort принимает `mediaAssetId` и `uploadId`. Он отменяет upload в storage и переводит asset в `Deleted`. Повторный abort возвращает успех. Очистка storage выполняется best-effort.
+
+Multipart-поля `upload_id`, `upload_chunk_size` и `upload_part_count` хранятся в `media_assets`.
+
+| HTTP | Код ошибки | Причина |
+| --- | --- | --- |
+| 400 | `media.multipart.parts_invalid` | неверное число, номера или ETag частей |
+| 409 | `media.multipart.upload_id_mismatch` | `uploadId` не совпадает с сохранённым |
+| 409 | `media.multipart.not_started` | multipart не начат |
+| 404 | `media.multipart.upload_not_found` | upload отсутствует в storage |
+| 409 | `media.multipart.status_conflict` | статус не допускает операцию |
+
+Видео после этой задачи не транскодируется и не превращается в HLS.
+
 ## Готовность
 
 `/health` включает проверку `object-storage`. Проверка вызывает `HeadBucket` для каждого настроенного bucket-а. Если хранилище недоступно, endpoint возвращает `503`.
@@ -178,7 +250,7 @@ dotnet test FileService.UnitTests
 dotnet test FileService.IntegrationTests
 ```
 
-Интеграционные тесты требуют Docker. Testcontainers поднимает MinIO и Postgres. Тесты проверяют storage flow и полный API flow: инициацию, загрузку по presigned URL, completion, чтение metadata, список по target entity, отмену, удаление и скачивание.
+Интеграционные тесты требуют Docker. Testcontainers поднимает MinIO и Postgres. Тесты проверяют storage flow и полный API flow: инициацию, загрузку по presigned URL, completion, чтение metadata, список по target entity, отмену, удаление, multipart-загрузку и abort.
 
 Для локального запуска задайте `S3Options__AccessKey` и `S3Options__SecretKey`. В Docker их передаёт compose из `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD`.
 

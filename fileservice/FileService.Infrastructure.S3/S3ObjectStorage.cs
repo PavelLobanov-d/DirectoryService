@@ -284,6 +284,194 @@ public sealed class S3ObjectStorage : IObjectStorage
         }
     }
 
+    public async Task<Result<MultipartUploadSession, Error>> StartMultipartUploadAsync(
+        BucketName bucketName,
+        StorageKey key,
+        MimeType contentType,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(bucketName);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(contentType);
+
+        UnitResult<Error> ensureResult = await EnsureBucketAsync(bucketName, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (ensureResult.IsFailure)
+            return ensureResult.Error;
+
+        try
+        {
+            var request = new InitiateMultipartUploadRequest
+            {
+                BucketName = bucketName.Value,
+                Key = key.Value,
+                ContentType = contentType.Value,
+            };
+
+            InitiateMultipartUploadResponse response = await _s3Client
+                .InitiateMultipartUploadAsync(request, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (string.IsNullOrWhiteSpace(response.UploadId))
+                return FileErrors.MetadataInvalid("uploadId отсутствует");
+
+            return new MultipartUploadSession(response.UploadId);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "Failed to start multipart upload for bucket {Bucket} and key {Key}.",
+                bucketName.Value,
+                key.Value);
+
+            return S3ErrorMapper.ToError(exception);
+        }
+    }
+
+    public async Task<Result<PresignedUrl, Error>> GenerateUploadPartUrlAsync(
+        BucketName bucketName,
+        StorageKey key,
+        string uploadId,
+        int partNumber,
+        TimeSpan? lifetime = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(bucketName);
+        ArgumentNullException.ThrowIfNull(key);
+
+        if (string.IsNullOrWhiteSpace(uploadId))
+            return FileErrors.ValidationFailed("Идентификатор multipart-загрузки обязателен.");
+
+        if (partNumber is < 1 or > MultipartPartSizeCalculator.MaximumParts)
+            return FileErrors.ValidationFailed("Номер части должен быть от 1 до 10000.");
+
+        TimeSpan actualLifetime = lifetime ?? _storageOptions.MultipartPartUrlLifetime;
+        if (!IsValidLifetime(actualLifetime))
+            return FileErrors.UrlLifetimeInvalid(actualLifetime);
+
+        try
+        {
+            DateTime expiresAt = DateTime.UtcNow.Add(actualLifetime);
+
+            var request = new GetPreSignedUrlRequest
+            {
+                BucketName = bucketName.Value,
+                Key = key.Value,
+                Verb = HttpVerb.PUT,
+                UploadId = uploadId,
+                PartNumber = partNumber,
+                Expires = expiresAt,
+                Protocol = _options.ShouldUseSslFor(_options.EffectivePublicEndpoint)
+                    ? Protocol.HTTPS
+                    : Protocol.HTTP,
+            };
+
+            string url = await _presignClient.GetPreSignedURLAsync(request).ConfigureAwait(false);
+
+            return new PresignedUrl(url, expiresAt);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "Failed to generate part URL for bucket {Bucket}, key {Key}, part {PartNumber}.",
+                bucketName.Value,
+                key.Value,
+                partNumber);
+
+            return S3ErrorMapper.ToError(exception);
+        }
+    }
+
+    public async Task<UnitResult<Error>> CompleteMultipartUploadAsync(
+        BucketName bucketName,
+        StorageKey key,
+        string uploadId,
+        IReadOnlyCollection<MultipartUploadPartETag> parts,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(bucketName);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(parts);
+
+        if (string.IsNullOrWhiteSpace(uploadId))
+            return FileErrors.ValidationFailed("Идентификатор multipart-загрузки обязателен.");
+
+        if (parts.Count == 0)
+            return FileErrors.ValidationFailed("Список частей не может быть пустым.");
+
+        try
+        {
+            var request = new CompleteMultipartUploadRequest
+            {
+                BucketName = bucketName.Value,
+                Key = key.Value,
+                UploadId = uploadId,
+                PartETags = parts
+                    .OrderBy(part => part.PartNumber)
+                    .Select(part => new PartETag(part.PartNumber, part.ETag))
+                    .ToList(),
+            };
+
+            await _s3Client.CompleteMultipartUploadAsync(request, cancellationToken).ConfigureAwait(false);
+
+            return UnitResult.Success<Error>();
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "Failed to complete multipart upload for bucket {Bucket} and key {Key}.",
+                bucketName.Value,
+                key.Value);
+
+            return S3ErrorMapper.ToError(exception);
+        }
+    }
+
+    public async Task<UnitResult<Error>> AbortMultipartUploadAsync(
+        BucketName bucketName,
+        StorageKey key,
+        string uploadId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(bucketName);
+        ArgumentNullException.ThrowIfNull(key);
+
+        if (string.IsNullOrWhiteSpace(uploadId))
+            return FileErrors.ValidationFailed("Идентификатор multipart-загрузки обязателен.");
+
+        try
+        {
+            var request = new AbortMultipartUploadRequest
+            {
+                BucketName = bucketName.Value,
+                Key = key.Value,
+                UploadId = uploadId,
+            };
+
+            await _s3Client.AbortMultipartUploadAsync(request, cancellationToken).ConfigureAwait(false);
+
+            return UnitResult.Success<Error>();
+        }
+        catch (AmazonS3Exception exception) when (IsNotFound(exception))
+        {
+            return UnitResult.Success<Error>();
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "Failed to abort multipart upload for bucket {Bucket} and key {Key}.",
+                bucketName.Value,
+                key.Value);
+
+            return S3ErrorMapper.ToError(exception);
+        }
+    }
+
     public async Task<UnitResult<Error>> DeleteObjectAsync(
         BucketName bucketName,
         StorageKey key,

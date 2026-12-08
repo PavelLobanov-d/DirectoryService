@@ -101,6 +101,14 @@ public abstract class MediaAsset
 
     public MediaFailureReason? FailureReason { get; private set; }
 
+    public string? UploadId { get; private set; }
+
+    public long? UploadChunkSize { get; private set; }
+
+    public int? UploadPartCount { get; private set; }
+
+    public bool IsMultipartUpload => UploadId is not null;
+
     public MediaStorageObject? Storage { get; private set; }
 
     public DateTime CreatedAt { get; private set; }
@@ -176,6 +184,88 @@ public abstract class MediaAsset
 
     public UnitResult<Error> BeginUpload(DateTime utcNow) =>
         TransitionTo(MediaStatus.Uploading, utcNow);
+
+    public UnitResult<Error> AttachMultipartUpload(
+        string? uploadId,
+        long chunkSizeBytes,
+        int partCount,
+        DateTime utcNow)
+    {
+        if (Status != MediaStatus.PendingUpload)
+        {
+            return Error.Conflict(
+                "media.multipart.status_conflict",
+                $"Начать multipart-загрузку можно только в статусе {MediaStatus.PendingUpload}.");
+        }
+
+        if (UploadId is not null)
+        {
+            return Error.Conflict(
+                "media.multipart.already_started",
+                "Multipart-загрузка для медиафайла уже начата.");
+        }
+
+        if (string.IsNullOrWhiteSpace(uploadId))
+        {
+            return Error.Validation(
+                "media.multipart.upload_id_required",
+                "Идентификатор multipart-загрузки обязателен.",
+                "uploadId");
+        }
+
+        string normalizedUploadId = uploadId.Trim();
+
+        if (normalizedUploadId.Length > 1024)
+        {
+            return Error.Validation(
+                "media.multipart.upload_id_too_long",
+                "Идентификатор multipart-загрузки слишком длинный.",
+                "uploadId");
+        }
+
+        if (chunkSizeBytes <= 0)
+        {
+            return Error.Validation(
+                "media.multipart.chunk_size_invalid",
+                "Размер части должен быть больше нуля.",
+                "chunkSize");
+        }
+
+        if (partCount is < 1 or > 10_000)
+        {
+            return Error.Validation(
+                "media.multipart.part_count_invalid",
+                "Число частей должно быть от 1 до 10000.",
+                "partCount");
+        }
+
+        UploadId = normalizedUploadId;
+        UploadChunkSize = chunkSizeBytes;
+        UploadPartCount = partCount;
+        UpdatedAt = ToUtc(utcNow);
+
+        return UnitResult.Success<Error>();
+    }
+
+    public UnitResult<Error> VerifyMultipartUpload(string? uploadId)
+    {
+        if (UploadId is null)
+        {
+            return Error.Conflict(
+                "media.multipart.not_started",
+                "Multipart-загрузка для медиафайла не начата.");
+        }
+
+        if (string.IsNullOrWhiteSpace(uploadId) ||
+            !string.Equals(UploadId, uploadId.Trim(), StringComparison.Ordinal))
+        {
+            return Error.Conflict(
+                "media.multipart.upload_id_mismatch",
+                "Идентификатор multipart-загрузки не совпадает с сохранённым.");
+        }
+
+        return UnitResult.Success<Error>();
+    }
 
     public UnitResult<Error> MarkReady(MediaStorageObject storage, DateTime utcNow)
     {

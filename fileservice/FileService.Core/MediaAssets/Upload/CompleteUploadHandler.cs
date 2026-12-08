@@ -3,7 +3,6 @@ using FileService.Core.Storage;
 using FileService.Domain;
 using FileService.Domain.MediaAssets;
 using FileService.Domain.MediaAssets.Storage;
-using FileService.Domain.MediaAssets.ValueObjects;
 using Shared.Core.Abstractions;
 using Shared.Kernel.ErrorsShared;
 
@@ -16,16 +15,16 @@ public sealed class CompleteUploadHandler : ICommandHandler<CompleteUploadRespon
 
     private readonly IMediaAssetsRepository _repository;
     private readonly IMediaStorageLocationFactory _locationFactory;
-    private readonly IObjectStorage _objectStorage;
+    private readonly MediaStorageObjectFactory _storageObjectFactory;
 
     public CompleteUploadHandler(
         IMediaAssetsRepository repository,
         IMediaStorageLocationFactory locationFactory,
-        IObjectStorage objectStorage)
+        MediaStorageObjectFactory storageObjectFactory)
     {
         _repository = repository;
         _locationFactory = locationFactory;
-        _objectStorage = objectStorage;
+        _storageObjectFactory = storageObjectFactory;
     }
 
     public async Task<Result<CompleteUploadResponse, Errors>> ExecuteAsync(
@@ -56,8 +55,8 @@ public sealed class CompleteUploadHandler : ICommandHandler<CompleteUploadRespon
 
         MediaStorageLocation location = locationResult.Value;
 
-        Result<StoredObjectMetadata, Error> metadataResult = await _objectStorage
-            .GetObjectMetadataAsync(location.Bucket, location.Key, cancellationToken)
+        Result<StoredObjectMetadata, Error> metadataResult = await _storageObjectFactory
+            .ReadMetadataAsync(location, cancellationToken)
             .ConfigureAwait(false);
 
         if (metadataResult.IsFailure)
@@ -70,12 +69,8 @@ public sealed class CompleteUploadHandler : ICommandHandler<CompleteUploadRespon
 
         DateTime utcNow = DateTime.UtcNow;
 
-        Result<MediaStorageObject, Error> storageResult = await CreateStorageObjectAsync(
-                asset!,
-                location,
-                metadataResult.Value,
-                utcNow,
-                cancellationToken)
+        Result<MediaStorageObject, Error> storageResult = await _storageObjectFactory
+            .CreateAsync(asset!, location, metadataResult.Value, utcNow, cancellationToken)
             .ConfigureAwait(false);
 
         if (storageResult.IsFailure)
@@ -120,40 +115,6 @@ public sealed class CompleteUploadHandler : ICommandHandler<CompleteUploadRespon
         return null;
     }
 
-    private async Task<Result<MediaStorageObject, Error>> CreateStorageObjectAsync(
-        MediaAsset asset,
-        MediaStorageLocation location,
-        StoredObjectMetadata metadata,
-        DateTime utcNow,
-        CancellationToken cancellationToken)
-    {
-        Result<ContentChecksum, Error> checksumResult = await ResolveChecksumAsync(
-                metadata,
-                location,
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        if (checksumResult.IsFailure)
-            return checksumResult.Error;
-
-        Result<StorageETag, Error> etagResult = StorageETag.Create(metadata.ETag);
-        if (etagResult.IsFailure)
-            return etagResult.Error;
-
-        Result<MediaSize, Error> sizeResult = MediaSize.Create(metadata.SizeBytes);
-        if (sizeResult.IsFailure)
-            return sizeResult.Error;
-
-        return MediaStorageObject.Create(
-            asset.Id,
-            location.Key,
-            checksumResult.Value,
-            etagResult.Value,
-            metadata.ContentType,
-            sizeResult.Value,
-            utcNow);
-    }
-
     private static UnitResult<Error> MarkReady(
         MediaAsset asset,
         MediaStorageObject storage,
@@ -167,46 +128,5 @@ public sealed class CompleteUploadHandler : ICommandHandler<CompleteUploadRespon
         }
 
         return asset.MarkReady(storage, utcNow);
-    }
-
-    private async Task<Result<ContentChecksum, Error>> ResolveChecksumAsync(
-        StoredObjectMetadata metadata,
-        MediaStorageLocation location,
-        CancellationToken cancellationToken)
-    {
-        Result<ContentChecksum, Error>? checksum = TryParseChecksum(metadata.ChecksumSha256);
-        if (checksum is not null)
-            return checksum.Value;
-
-        Result<string, Error> hashResult = await _objectStorage
-            .ComputeContentSha256Async(location.Bucket, location.Key, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (hashResult.IsFailure)
-            return hashResult.Error;
-
-        return ContentChecksum.Create(hashResult.Value);
-    }
-
-    private static Result<ContentChecksum, Error>? TryParseChecksum(string? checksumSha256)
-    {
-        if (string.IsNullOrWhiteSpace(checksumSha256))
-            return null;
-
-        byte[] raw;
-
-        try
-        {
-            raw = Convert.FromBase64String(checksumSha256);
-        }
-        catch (FormatException)
-        {
-            return null;
-        }
-
-        if (raw.Length != 32)
-            return null;
-
-        return ContentChecksum.Create(Convert.ToHexString(raw));
     }
 }

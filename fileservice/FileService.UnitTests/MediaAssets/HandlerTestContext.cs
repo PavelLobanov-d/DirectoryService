@@ -24,4 +24,7 @@ internal static class HandlerTestContext
             CreateBucketResolver(),
             storage,
             NullLogger<MediaStorageCleanupService>.Instance);
+
+    public static MediaStorageObjectFactory CreateStorageObjectFactory(IObjectStorage storage) =>
+        new(storage);
 }

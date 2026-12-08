@@ -17,6 +17,11 @@ public static class FileErrors
             $"Объект медиафайла {id} не найден в хранилище. Загрузите файл и повторите подтверждение.",
             id);
 
+    public static Error MultipartUploadNotFound() =>
+        Error.NotFound(
+            "media.multipart.upload_not_found",
+            "Multipart-загрузка не найдена в хранилище. Начните загрузку заново.");
+
     public static Error CompletionAlreadyDone(Guid id) =>
         Error.Conflict(
             "media.completion.already_completed",
@@ -42,6 +47,17 @@ public static class FileErrors
         Error.Conflict(
             "media.cancel.status_conflict",
             $"Отмена загрузки недоступна в статусе {status}.");
+
+    public static Error MultipartPartsInvalid(string reason) =>
+        Error.Validation(
+            "media.multipart.parts_invalid",
+            $"Набор частей multipart-загрузки некорректен: {reason}.",
+            "parts");
+
+    public static Error MultipartStatusConflict(MediaStatus status) =>
+        Error.Conflict(
+            "media.multipart.status_conflict",
+            $"Multipart-загрузка недоступна в статусе {status}.");
 
     public static Error ChecksumUnavailable() =>
         Error.Failure(

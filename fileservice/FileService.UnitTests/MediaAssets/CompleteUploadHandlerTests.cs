@@ -222,5 +222,8 @@ public sealed class CompleteUploadHandlerTests
     }
 
     private CompleteUploadHandler CreateHandler() =>
-        new(_repository, HandlerTestContext.CreateLocationFactory(), _storage);
+        new(
+            _repository,
+            HandlerTestContext.CreateLocationFactory(),
+            HandlerTestContext.CreateStorageObjectFactory(_storage));
 }

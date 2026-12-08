@@ -64,6 +64,7 @@ services:
       Storage__DocumentsBucket: documents
       Storage__UploadUrlLifetimeMinutes: 15
       Storage__DownloadUrlLifetimeMinutes: 15
+      Storage__MultipartPartUrlLifetimeMinutes: 60
     ports:
       - "${FILESERVICE_PORT:-8081}:8080"
     depends_on:

@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Amazon.Runtime;
 using Amazon.S3;
+using Amazon.S3.Model;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using FileService.Infrastructure.Postgres.Database;
@@ -24,6 +25,7 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
     private const string PostgresImage = "postgres:14.23";
     private const string MinioAccessKey = "minioadmin";
     private const string MinioSecretKey = "change-me-minio";
+    private const long MiB = 1024L * 1024L;
 
     private readonly HttpClient _storageClient = new()
     {
@@ -322,6 +324,123 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task MultipartFlow_UploadsSeveralPartsAndCompletes()
+    {
+        byte[] payload = CreatePayload(11 * MiB);
+
+        MultipartTicket ticket = await StartMultipartAsync(payload.Length);
+
+        Assert.Equal(5 * MiB, ticket.ChunkSizeBytes);
+        Assert.Equal(3, ticket.Parts.Count);
+
+        List<MultipartPartETagTicket> etags = await UploadPartsAsync(payload, ticket);
+
+        using ApiResponse completion = await CompleteMultipartAsync(ticket, etags);
+
+        Assert.Equal(HttpStatusCode.OK, completion.Status);
+        Assert.Equal(ticket.MediaAssetId, completion.Body.GetProperty("result").GetProperty("mediaAssetId").GetGuid());
+
+        using ApiResponse file = await GetAsync($"/api/files/{ticket.MediaAssetId}");
+
+        Assert.Equal(HttpStatusCode.OK, file.Status);
+
+        JsonElement result = file.Body.GetProperty("result");
+        string downloadUrl = result.GetProperty("downloadUrl").GetString()!;
+
+        Assert.Equal("Ready", result.GetProperty("status").GetString());
+        Assert.Equal(payload.Length, result.GetProperty("sizeBytes").GetInt64());
+        Assert.Equal(payload, await _storageClient.GetByteArrayAsync(downloadUrl));
+
+        Assert.False(await MultipartUploadExistsAsync(ticket.UploadId));
+    }
+
+    [Fact]
+    public async Task MultipartComplete_RejectsMissingParts()
+    {
+        byte[] payload = CreatePayload(11 * MiB);
+
+        MultipartTicket ticket = await StartMultipartAsync(payload.Length);
+        List<MultipartPartETagTicket> etags = await UploadPartsAsync(payload, ticket);
+
+        using ApiResponse completion = await CompleteMultipartAsync(ticket, etags.Take(2).ToList());
+
+        Assert.Equal(HttpStatusCode.BadRequest, completion.Status);
+        Assert.Equal("media.multipart.parts_invalid", FirstErrorCode(completion.Body));
+
+        using ApiResponse abort = await AbortMultipartAsync(ticket);
+
+        Assert.Equal(HttpStatusCode.OK, abort.Status);
+        Assert.False(await MultipartUploadExistsAsync(ticket.UploadId));
+    }
+
+    [Fact]
+    public async Task MultipartComplete_WithWrongETagReturnsDomainError()
+    {
+        byte[] payload = CreatePayload(6 * MiB);
+
+        MultipartTicket ticket = await StartMultipartAsync(payload.Length);
+        List<MultipartPartETagTicket> etags = await UploadPartsAsync(payload, ticket);
+
+        MultipartPartETagTicket tampered = etags[0] with
+        {
+            ETag = "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"",
+        };
+
+        List<MultipartPartETagTicket> wrong = [tampered, .. etags.Skip(1)];
+
+        using ApiResponse completion = await CompleteMultipartAsync(ticket, wrong);
+
+        Assert.Equal(HttpStatusCode.BadRequest, completion.Status);
+        Assert.Equal("media.multipart.parts_invalid", FirstErrorCode(completion.Body));
+
+        using ApiResponse abort = await AbortMultipartAsync(ticket);
+        Assert.Equal(HttpStatusCode.OK, abort.Status);
+    }
+
+    [Fact]
+    public async Task MultipartComplete_RepeatedCallReturnsConflict()
+    {
+        byte[] payload = CreatePayload(6 * MiB);
+
+        MultipartTicket ticket = await StartMultipartAsync(payload.Length);
+        List<MultipartPartETagTicket> etags = await UploadPartsAsync(payload, ticket);
+
+        using ApiResponse first = await CompleteMultipartAsync(ticket, etags);
+        Assert.Equal(HttpStatusCode.OK, first.Status);
+
+        using ApiResponse second = await CompleteMultipartAsync(ticket, etags);
+
+        Assert.Equal(HttpStatusCode.Conflict, second.Status);
+        Assert.Equal("media.completion.already_completed", FirstErrorCode(second.Body));
+    }
+
+    [Fact]
+    public async Task MultipartAbort_AfterPartialUpload_DeletesAssetAndUpload()
+    {
+        byte[] payload = CreatePayload(11 * MiB);
+
+        MultipartTicket ticket = await StartMultipartAsync(payload.Length);
+        await UploadPartsAsync(payload, ticket, partsToUpload: 1);
+
+        Assert.True(await MultipartUploadExistsAsync(ticket.UploadId));
+
+        using ApiResponse abort = await AbortMultipartAsync(ticket);
+
+        Assert.Equal(HttpStatusCode.OK, abort.Status);
+        Assert.Equal("Deleted", abort.Body.GetProperty("result").GetProperty("status").GetString());
+        Assert.False(await MultipartUploadExistsAsync(ticket.UploadId));
+
+        using ApiResponse file = await GetAsync($"/api/files/{ticket.MediaAssetId}");
+
+        Assert.Equal(HttpStatusCode.NotFound, file.Status);
+        Assert.Equal("media.not_found", FirstErrorCode(file.Body));
+
+        using ApiResponse repeatedAbort = await AbortMultipartAsync(ticket);
+
+        Assert.Equal(HttpStatusCode.OK, repeatedAbort.Status);
+    }
+
+    [Fact]
     public async Task CompleteUnknownFile_ReturnsNotFound()
     {
         using ApiResponse completion = await CompleteAsync(Guid.CreateVersion7());
@@ -385,6 +504,129 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, completion.Status);
 
         return ticket;
+    }
+
+    private async Task<MultipartTicket> StartMultipartAsync(long sizeBytes)
+    {
+        var request = new
+        {
+            fileName = "large.txt",
+            contentType = "text/plain",
+            sizeBytes,
+            purpose = "Attachment",
+            uploadedBy = Guid.CreateVersion7(),
+            isTemporary = true,
+        };
+
+        using HttpResponseMessage response = await _apiClient
+            .PostAsJsonAsync("/api/files/multipart/start", request);
+
+        using ApiResponse parsed = await ReadAsync(response);
+
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Status {response.StatusCode}: {parsed.Body}");
+
+        JsonElement result = parsed.Body.GetProperty("result");
+
+        var parts = result.GetProperty("parts")
+            .EnumerateArray()
+            .Select(part => new MultipartPartTicket(
+                part.GetProperty("partNumber").GetInt32(),
+                part.GetProperty("uploadUrl").GetString()!))
+            .ToList();
+
+        return new MultipartTicket(
+            result.GetProperty("mediaAssetId").GetGuid(),
+            result.GetProperty("uploadId").GetString()!,
+            result.GetProperty("chunkSizeBytes").GetInt64(),
+            parts);
+    }
+
+    private async Task<List<MultipartPartETagTicket>> UploadPartsAsync(
+        byte[] payload,
+        MultipartTicket ticket,
+        int? partsToUpload = null)
+    {
+        int limit = partsToUpload ?? ticket.Parts.Count;
+        var etags = new List<MultipartPartETagTicket>(limit);
+        int offset = 0;
+
+        foreach (MultipartPartTicket part in ticket.Parts.Take(limit))
+        {
+            int length = (int)Math.Min(ticket.ChunkSizeBytes, payload.Length - offset);
+
+            using var content = new ByteArrayContent(payload, offset, length);
+            using HttpResponseMessage response = await _storageClient.PutAsync(part.UploadUrl, content);
+
+            string body = await response.Content.ReadAsStringAsync();
+
+            Assert.True(response.IsSuccessStatusCode, $"Part {part.PartNumber} failed: {body}");
+
+            string eTag = response.Headers.ETag?.Tag
+                ?? throw new InvalidOperationException($"ETag is missing for part {part.PartNumber}.");
+
+            etags.Add(new MultipartPartETagTicket(part.PartNumber, eTag));
+            offset += length;
+        }
+
+        return etags;
+    }
+
+    private async Task<ApiResponse> CompleteMultipartAsync(
+        MultipartTicket ticket,
+        IReadOnlyCollection<MultipartPartETagTicket> parts)
+    {
+        var request = new
+        {
+            mediaAssetId = ticket.MediaAssetId,
+            uploadId = ticket.UploadId,
+            parts = parts.Select(part => new
+            {
+                partNumber = part.PartNumber,
+                eTag = part.ETag,
+            }),
+        };
+
+        using HttpResponseMessage response = await _apiClient
+            .PostAsJsonAsync("/api/files/multipart/complete", request);
+
+        return await ReadAsync(response);
+    }
+
+    private async Task<ApiResponse> AbortMultipartAsync(MultipartTicket ticket)
+    {
+        var request = new
+        {
+            mediaAssetId = ticket.MediaAssetId,
+            uploadId = ticket.UploadId,
+        };
+
+        using HttpResponseMessage response = await _apiClient
+            .PostAsJsonAsync("/api/files/multipart/abort", request);
+
+        return await ReadAsync(response);
+    }
+
+    private async Task<bool> MultipartUploadExistsAsync(string uploadId)
+    {
+        ListMultipartUploadsResponse response = await _s3Client
+            .ListMultipartUploadsAsync(new ListMultipartUploadsRequest { BucketName = "documents" });
+
+        return response.MultipartUploads is not null &&
+               response.MultipartUploads.Any(upload => string.Equals(upload.UploadId, uploadId, StringComparison.Ordinal));
+    }
+
+    private static byte[] CreatePayload(long sizeBytes)
+    {
+        var payload = new byte[(int)sizeBytes];
+
+        for (int index = 0; index < payload.Length; index++)
+        {
+            payload[index] = (byte)(index % 251);
+        }
+
+        return payload;
     }
 
     private async Task UploadAsync(UploadTicket ticket, byte[] payload, string contentType)
@@ -541,6 +783,16 @@ public sealed class MediaAssetsApiTests : IAsyncLifetime
         string UploadUrl,
         string Method,
         Dictionary<string, string> Headers);
+
+    private sealed record MultipartTicket(
+        Guid MediaAssetId,
+        string UploadId,
+        long ChunkSizeBytes,
+        IReadOnlyList<MultipartPartTicket> Parts);
+
+    private sealed record MultipartPartTicket(int PartNumber, string UploadUrl);
+
+    private sealed record MultipartPartETagTicket(int PartNumber, string ETag);
 
     private sealed class ApiResponse : IDisposable
     {

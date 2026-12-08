@@ -16,9 +16,13 @@ public sealed class ObjectStorageOptions
 
     public int DownloadUrlLifetimeMinutes { get; set; } = 15;
 
+    public int MultipartPartUrlLifetimeMinutes { get; set; } = 60;
+
     public TimeSpan UploadUrlLifetime => GetUrlLifetime(UploadUrlLifetimeMinutes);
 
     public TimeSpan DownloadUrlLifetime => GetUrlLifetime(DownloadUrlLifetimeMinutes);
+
+    public TimeSpan MultipartPartUrlLifetime => GetUrlLifetime(MultipartPartUrlLifetimeMinutes);
 
     private static TimeSpan GetUrlLifetime(int minutes)
     {

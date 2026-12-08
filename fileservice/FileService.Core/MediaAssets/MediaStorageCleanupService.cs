@@ -48,6 +48,22 @@ public sealed class MediaStorageCleanupService
 
         MediaStorageLocation location = locationResult.Value;
 
+        if (asset.UploadId is not null && asset.Status != MediaStatus.Ready)
+        {
+            UnitResult<Error> abortResult = await _objectStorage
+                .AbortMultipartUploadAsync(location.Bucket, location.Key, asset.UploadId, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (abortResult.IsFailure)
+            {
+                _logger.LogWarning(
+                    "Failed to abort multipart upload {UploadId} for asset {AssetId}: {Error}",
+                    asset.UploadId,
+                    asset.Id.Value,
+                    abortResult.Error.Message);
+            }
+        }
+
         UnitResult<Error> deleteResult = await _objectStorage
             .DeleteObjectAsync(location.Bucket, location.Key, cancellationToken)
             .ConfigureAwait(false);

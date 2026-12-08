@@ -28,6 +28,30 @@ internal sealed class FakeObjectStorage : IObjectStorage
 
     public List<DeletedObject> DeletedObjects { get; } = [];
 
+    public string UploadId { get; set; } = "upload-1";
+
+    public string PartUrlPrefix { get; set; } = "http://storage.local/part";
+
+    public Error? StartMultipartError { get; set; }
+
+    public Error? PartUrlError { get; set; }
+
+    public Error? CompleteMultipartError { get; set; }
+
+    public Error? AbortMultipartError { get; set; }
+
+    public int StartMultipartCalls { get; private set; }
+
+    public int CompleteMultipartCalls { get; private set; }
+
+    public List<int> PartUrlRequests { get; } = [];
+
+    public string? LastCompletedUploadId { get; private set; }
+
+    public IReadOnlyCollection<MultipartUploadPartETag>? LastCompletedParts { get; private set; }
+
+    public List<string> AbortedUploads { get; } = [];
+
     public UploadRequest? LastUploadRequest { get; private set; }
 
     public int UploadUrlCalls { get; private set; }
@@ -90,6 +114,68 @@ internal sealed class FakeObjectStorage : IObjectStorage
         ComputeSha256Called = true;
 
         return Task.FromResult(Result.Success<string, Error>(ContentSha256));
+    }
+
+    public Task<Result<MultipartUploadSession, Error>> StartMultipartUploadAsync(
+        BucketName bucketName,
+        StorageKey key,
+        MimeType contentType,
+        CancellationToken cancellationToken = default)
+    {
+        StartMultipartCalls++;
+
+        return Task.FromResult(
+            StartMultipartError is null
+                ? Result.Success<MultipartUploadSession, Error>(new MultipartUploadSession(UploadId))
+                : Result.Failure<MultipartUploadSession, Error>(StartMultipartError));
+    }
+
+    public Task<Result<PresignedUrl, Error>> GenerateUploadPartUrlAsync(
+        BucketName bucketName,
+        StorageKey key,
+        string uploadId,
+        int partNumber,
+        TimeSpan? lifetime = null,
+        CancellationToken cancellationToken = default)
+    {
+        PartUrlRequests.Add(partNumber);
+
+        return Task.FromResult(
+            PartUrlError is null
+                ? Result.Success<PresignedUrl, Error>(
+                    new PresignedUrl($"{PartUrlPrefix}/{partNumber}", DateTime.UtcNow.AddMinutes(60)))
+                : Result.Failure<PresignedUrl, Error>(PartUrlError));
+    }
+
+    public Task<UnitResult<Error>> CompleteMultipartUploadAsync(
+        BucketName bucketName,
+        StorageKey key,
+        string uploadId,
+        IReadOnlyCollection<MultipartUploadPartETag> parts,
+        CancellationToken cancellationToken = default)
+    {
+        CompleteMultipartCalls++;
+        LastCompletedUploadId = uploadId;
+        LastCompletedParts = parts;
+
+        return Task.FromResult(
+            CompleteMultipartError is null
+                ? UnitResult.Success<Error>()
+                : UnitResult.Failure(CompleteMultipartError));
+    }
+
+    public Task<UnitResult<Error>> AbortMultipartUploadAsync(
+        BucketName bucketName,
+        StorageKey key,
+        string uploadId,
+        CancellationToken cancellationToken = default)
+    {
+        AbortedUploads.Add(uploadId);
+
+        return Task.FromResult(
+            AbortMultipartError is null
+                ? UnitResult.Success<Error>()
+                : UnitResult.Failure(AbortMultipartError));
     }
 
     public Task<UnitResult<Error>> DeleteObjectAsync(

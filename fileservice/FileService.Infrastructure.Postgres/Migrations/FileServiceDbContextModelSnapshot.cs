@@ -91,6 +91,19 @@ namespace FileService.Infrastructure.Postgres.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<long?>("UploadChunkSize")
+                        .HasColumnType("bigint")
+                        .HasColumnName("upload_chunk_size");
+
+                    b.Property<string>("UploadId")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("upload_id");
+
+                    b.Property<int?>("UploadPartCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("upload_part_count");
+
                     b.Property<Guid>("UploadedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("uploaded_by");

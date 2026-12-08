@@ -22,6 +22,7 @@ internal sealed class MediaAssetConfiguration : IEntityTypeConfiguration<MediaAs
 
         builder.Ignore(asset => asset.Kind);
         builder.Ignore(asset => asset.Target);
+        builder.Ignore(asset => asset.IsMultipartUpload);
     }
 
     private static void ConfigureDiscriminator(EntityTypeBuilder<MediaAsset> builder)
@@ -98,6 +99,16 @@ internal sealed class MediaAssetConfiguration : IEntityTypeConfiguration<MediaAs
             .HasConversion<MediaConverters.MediaFailureReasonConverter>()
             .HasMaxLength(500)
             .HasColumnName("failure_reason");
+
+        builder.Property(asset => asset.UploadId)
+            .HasColumnName("upload_id")
+            .HasMaxLength(1024);
+
+        builder.Property(asset => asset.UploadChunkSize)
+            .HasColumnName("upload_chunk_size");
+
+        builder.Property(asset => asset.UploadPartCount)
+            .HasColumnName("upload_part_count");
 
         builder.Property(asset => asset.CreatedAt)
             .HasColumnName("created_at")

@@ -1,7 +1,9 @@
 using CSharpFunctionalExtensions;
 using FileService.Core.MediaAssets.Get;
 using FileService.Core.MediaAssets.Lifecycle;
+using FileService.Core.MediaAssets.Multipart;
 using FileService.Core.MediaAssets.Upload;
+using FileService.Core.Storage;
 using FileService.Domain.MediaAssets;
 using FileService.WEB.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -23,6 +25,14 @@ public static class MediaAssetsEndpoints
             .MapGroup("/api/files")
             .WithTags("Files");
 
+        MapFileRoutes(group);
+        MapMultipartRoutes(group);
+
+        return endpoints;
+    }
+
+    private static void MapFileRoutes(RouteGroupBuilder group)
+    {
         group.MapPost("/upload", InitiateUploadAsync)
             .WithName("InitiateFileUpload")
             .Produces<Envelope>(StatusCodes.Status400BadRequest)
@@ -59,8 +69,29 @@ public static class MediaAssetsEndpoints
             .Produces<Envelope>(StatusCodes.Status400BadRequest)
             .Produces<Envelope>(StatusCodes.Status404NotFound)
             .Produces<Envelope>(StatusCodes.Status500InternalServerError);
+    }
 
-        return endpoints;
+    private static void MapMultipartRoutes(RouteGroupBuilder group)
+    {
+        group.MapPost("/multipart/start", StartMultipartAsync)
+            .WithName("StartMultipartUpload")
+            .Produces<Envelope>(StatusCodes.Status400BadRequest)
+            .Produces<Envelope>(StatusCodes.Status409Conflict)
+            .Produces<Envelope>(StatusCodes.Status500InternalServerError);
+
+        group.MapPost("/multipart/complete", CompleteMultipartAsync)
+            .WithName("CompleteMultipartUpload")
+            .Produces<Envelope>(StatusCodes.Status400BadRequest)
+            .Produces<Envelope>(StatusCodes.Status404NotFound)
+            .Produces<Envelope>(StatusCodes.Status409Conflict)
+            .Produces<Envelope>(StatusCodes.Status500InternalServerError);
+
+        group.MapPost("/multipart/abort", AbortMultipartAsync)
+            .WithName("AbortMultipartUpload")
+            .Produces<Envelope>(StatusCodes.Status400BadRequest)
+            .Produces<Envelope>(StatusCodes.Status404NotFound)
+            .Produces<Envelope>(StatusCodes.Status409Conflict)
+            .Produces<Envelope>(StatusCodes.Status500InternalServerError);
     }
 
     private static async Task<HttpResult> InitiateUploadAsync(
@@ -155,6 +186,73 @@ public static class MediaAssetsEndpoints
             .ConfigureAwait(false);
 
         return new EndPointResult<MediaFileLifecycleResponse>(result);
+    }
+
+    private static async Task<HttpResult> StartMultipartAsync(
+        [FromBody] MultipartStartRequest request,
+        [FromServices] ICommandHandler<MultipartStartResponse, MultipartStartCommand> handler,
+        CancellationToken cancellationToken)
+    {
+        if (!TryParsePurpose(request.Purpose, out MediaPurpose purpose))
+        {
+            Error error = Error.Validation(
+                "media.purpose.invalid",
+                "Назначение файла неизвестно.",
+                "purpose");
+
+            return new EndPointResult<MultipartStartResponse>(
+                Result.Failure<MultipartStartResponse, Errors>(error));
+        }
+
+        var command = new MultipartStartCommand(
+            purpose,
+            request.FileName ?? string.Empty,
+            request.ContentType ?? string.Empty,
+            request.SizeBytes,
+            request.UploadedBy,
+            request.TargetEntityType,
+            request.TargetEntityId,
+            request.IsTemporary);
+
+        Result<MultipartStartResponse, Errors> result = await handler
+            .ExecuteAsync(command, cancellationToken)
+            .ConfigureAwait(false);
+
+        return new EndPointResult<MultipartStartResponse>(result);
+    }
+
+    private static async Task<HttpResult> CompleteMultipartAsync(
+        [FromBody] MultipartCompleteRequest request,
+        [FromServices] ICommandHandler<MultipartCompleteResponse, MultipartCompleteCommand> handler,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<MultipartUploadPartETag> parts = request.Parts is null
+            ? []
+            : request.Parts
+                .Select(part => new MultipartUploadPartETag(part.PartNumber, part.ETag ?? string.Empty))
+                .ToList();
+
+        var command = new MultipartCompleteCommand(request.MediaAssetId, request.UploadId, parts);
+
+        Result<MultipartCompleteResponse, Errors> result = await handler
+            .ExecuteAsync(command, cancellationToken)
+            .ConfigureAwait(false);
+
+        return new EndPointResult<MultipartCompleteResponse>(result);
+    }
+
+    private static async Task<HttpResult> AbortMultipartAsync(
+        [FromBody] MultipartAbortRequest request,
+        [FromServices] ICommandHandler<MultipartAbortResponse, MultipartAbortCommand> handler,
+        CancellationToken cancellationToken)
+    {
+        var command = new MultipartAbortCommand(request.MediaAssetId, request.UploadId);
+
+        Result<MultipartAbortResponse, Errors> result = await handler
+            .ExecuteAsync(command, cancellationToken)
+            .ConfigureAwait(false);
+
+        return new EndPointResult<MultipartAbortResponse>(result);
     }
 
     private static bool TryParsePurpose(string? value, out MediaPurpose purpose)
