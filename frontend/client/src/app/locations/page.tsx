@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
 import { Building2, Search } from "lucide-react";
 import { LocationsApi } from "@/entities/locations/api";
 import { Button } from "@/shared/components/ui/button";
@@ -129,6 +130,21 @@ function LocationsPageContent() {
 
   const locations =
     locationsQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  const locationImageQueries = useQueries({
+    queries: locations.map((location) => {
+      const isDeleted = Boolean(location.deletedAt);
+
+      return {
+        queryKey: ["locations", "details", location.id, isDeleted],
+        queryFn: () => LocationsApi.getLocationById(location.id, isDeleted),
+        select: (details: Awaited<ReturnType<typeof LocationsApi.getLocationById>>) =>
+          details.attachments.find(
+            (attachment) =>
+              attachment.availability === "Available" && attachment.contentUrl,
+          )?.contentUrl ?? null,
+      };
+    }),
+  });
   const totalCount = locationsQuery.data?.pages[0]?.totalCount ?? 0;
   const isLoading = locationsQuery.isLoading;
   const error =
@@ -209,7 +225,7 @@ function LocationsPageContent() {
             {error ?? "Не удалось загрузить офисы."}
           </p>
           <p className="mt-2 text-sm text-muted-foreground">
-            Проверьте, что backend запущен на localhost:5155.
+            Проверьте, что backend доступен через /api.
           </p>
         </div>
       ) : isLoading ? (
@@ -233,38 +249,54 @@ function LocationsPageContent() {
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {locations.map((location) => (
-            <Link
-              key={location.id}
-              href={
-                location.deletedAt
-                  ? `/locations/${location.id}?isDeleted=true`
-                  : `/locations/${location.id}`
-              }
-              className="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-            >
-              <Card className="h-full transition-colors hover:bg-accent/40">
-                <CardHeader>
-                  <span
-                    className={`mb-2 flex size-10 items-center justify-center rounded-lg ${
-                      location.deletedAt
-                        ? "bg-muted/50 text-muted-foreground/60"
-                        : "bg-primary/10 text-primary"
-                    }`}
-                  >
-                    <Building2 aria-hidden="true" className="size-5" />
-                  </span>
-                  <CardTitle>{location.name}</CardTitle>
-                  <CardDescription className="leading-6">
-                    {location.address}
-                  </CardDescription>
-                  <p className="pt-2 text-xs text-muted-foreground">
-                    Департаментов: {location.departmentCount}
-                  </p>
-                </CardHeader>
-              </Card>
-            </Link>
-          ))}
+          {locations.map((location, index) => {
+            const imageUrl = locationImageQueries[index]?.data;
+
+            return (
+              <Link
+                key={location.id}
+                href={
+                  location.deletedAt
+                    ? `/locations/${location.id}?isDeleted=true`
+                    : `/locations/${location.id}`
+                }
+                className="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+              >
+                <Card className="h-full transition-colors hover:bg-accent/40">
+                  <CardHeader>
+                    <span
+                      className={`mb-2 flex size-10 items-center justify-center rounded-lg ${
+                        location.deletedAt
+                          ? "bg-muted/50 text-muted-foreground/60"
+                          : "bg-primary/10 text-primary"
+                      }`}
+                    >
+                      {imageUrl ? (
+                        <Image
+                          src={imageUrl}
+                          alt=""
+                          aria-hidden="true"
+                          width={40}
+                          height={40}
+                          unoptimized
+                          className="size-10 rounded-lg object-cover"
+                        />
+                      ) : (
+                        <Building2 aria-hidden="true" className="size-5" />
+                      )}
+                    </span>
+                    <CardTitle>{location.name}</CardTitle>
+                    <CardDescription className="leading-6">
+                      {location.address}
+                    </CardDescription>
+                    <p className="pt-2 text-xs text-muted-foreground">
+                      Департаментов: {location.departmentCount}
+                    </p>
+                  </CardHeader>
+                </Card>
+              </Link>
+            );
+          })}
         </div>
       )}
 

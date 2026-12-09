@@ -7,6 +7,7 @@ import type {
   LocationListItemDto,
   UpdateLocationDto,
 } from "./types";
+import { MediaFilesApi } from "@/entities/media/api";
 
 import type { ApiEnvelope, PagedResult } from "@/shared/types";
 
@@ -83,6 +84,66 @@ export const LocationsApi = {
     if (response.data.isError || response.data.result !== true) {
       throw new Error(
         response.data.errors?.[0]?.message ?? "Не удалось восстановить локацию",
+      );
+    }
+  },
+
+  attachImage: async (id: string, mediaAssetId: string): Promise<void> => {
+    const response = await apiClient.post<ApiEnvelope<unknown>>(
+      `/locations/${id}/attachments`,
+      { mediaAssetId, kind: "OfficePhoto" },
+    );
+
+    if (response.data.isError || response.data.result === null) {
+      throw new Error(
+        response.data.errors?.[0]?.message ?? "Не удалось прикрепить изображение",
+      );
+    }
+  },
+
+  uploadImage: async (id: string, file: File): Promise<void> => {
+    const mediaAssetId = await MediaFilesApi.uploadOfficePhoto(file, id);
+    await LocationsApi.attachImage(id, mediaAssetId);
+  },
+
+  replaceAttachment: async (
+    locationId: string,
+    attachmentId: string,
+    mediaAssetId: string,
+  ): Promise<void> => {
+    const response = await apiClient.put<ApiEnvelope<boolean>>(
+      `/locations/${locationId}/attachments/${attachmentId}`,
+      { mediaAssetId },
+    );
+
+    if (response.data.isError || response.data.result !== true) {
+      throw new Error(
+        response.data.errors?.[0]?.message ??
+          "Не удалось заменить изображение",
+      );
+    }
+  },
+
+  replaceImage: async (
+    locationId: string,
+    attachmentId: string,
+    file: File,
+  ): Promise<void> => {
+    const mediaAssetId = await MediaFilesApi.uploadOfficePhoto(file, locationId);
+    await LocationsApi.replaceAttachment(locationId, attachmentId, mediaAssetId);
+  },
+
+  deleteAttachment: async (
+    locationId: string,
+    attachmentId: string,
+  ): Promise<void> => {
+    const response = await apiClient.delete<ApiEnvelope<boolean>>(
+      `/locations/${locationId}/attachments/${attachmentId}`,
+    );
+
+    if (response.data.isError || response.data.result !== true) {
+      throw new Error(
+        response.data.errors?.[0]?.message ?? "Не удалось удалить изображение",
       );
     }
   },

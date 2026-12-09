@@ -39,6 +39,24 @@ export type GetLocationResponse = {
   id: string;
   name: string;
   address: string;
+  createdAt: string;
   deletedAt: string | null;
   departmentIds: string[];
+  attachments: LocationAttachmentResponse[];
+};
+
+export type LocationAttachmentResponse = {
+  id: string;
+  mediaAssetId: string;
+  kind: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  purpose: string;
+  attachedAt: string;
+  updatedAt: string;
+  availability: "Available" | "NoContentUrl" | "Missing" | "Unavailable";
+  isMetadataStale: boolean;
+  contentUrl: string | null;
+  contentUrlExpiresAtUtc: string | null;
 };
